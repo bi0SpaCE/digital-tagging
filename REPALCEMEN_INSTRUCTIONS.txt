@@ -1,0 +1,104 @@
+bi0SpaCE T4.3 – Digital Tagging Dashboard
+Replacement and Update Instructions
+==========================================
+
+
+1. UPDATING AN EXISTING INSTALLATION
+==========================================
+
+This ZIP file contains the complete Digital Tagging project.
+
+If you are already using version v0.5.1 and wish to update
+your existing installation, close the application, create
+a backup of your project and replace the following files:
+
+  ui.R
+  server.R
+  www/features_v05.css
+  tests/ui_contract_test.R
+  tests/two_tabs_test.R              (NEW)
+
+IMPORTANT:
+
+Do not delete or replace the data/local/ directory, as it
+contains your previously saved batch records.
+
+The following files and resources do not need to be replaced
+for this update:
+
+  config/pilots.json
+  www/styles.css
+  .Renviron
+  Project logos
+
+
+2. INSTALLING THE COMPLETE PROJECT
+==========================================
+
+To use the complete project in a new directory, follow
+the instructions provided in:
+
+  START_HERE.txt
+
+Copy your existing JSON files into the new data/local/
+directory, ensuring that previously stored information
+is preserved.
+
+
+3. LAUNCHING THE APPLICATION
+==========================================
+
+Open the project in RStudio and execute the following
+command in the R console:
+
+  source("run_app.R")
+
+
+4. FUNCTIONAL VERIFICATION
+==========================================
+
+1. Select the pilot and enter the batch number.
+
+2. Complete the batch details and click "Save batch".
+
+3. Open Data Entry, enter a record and save it.
+
+4. Open Data Visualization and verify that the record
+   appears in the corresponding table.
+
+5. Select the record and click "Edit selected".
+
+6. Modify the required information and click
+   "Update record".
+
+7. Return to Data Visualization and verify that the
+   changes have been applied correctly.
+
+8. Verify that the following functionalities are available:
+
+   - Download JSON
+   - Show QR
+   - Download QR
+
+
+5. AUTOMATED TESTS
+==========================================
+
+The following tests can be executed from the project
+root directory using the RStudio console:
+
+  source("tests/ui_contract_test.R")
+  source("tests/two_tabs_test.R")
+
+
+6. STORAGE AND INTEGRATION
+==========================================
+
+The application currently uses local JSON storage.
+
+QR codes are generated locally by default. An independent
+QR code API is also supported through configuration.
+
+Integration with Process DT, Batch DT and the Data
+Collection and Observation Framework (DCOF) is planned
+for subsequent development stages.

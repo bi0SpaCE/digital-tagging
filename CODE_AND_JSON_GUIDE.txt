@@ -1,0 +1,1212 @@
+bi0SpaCE – Digital Tagging Dashboard
+Code and JSON Guide
+Version 0.5.1
+==========================================
+
+
+1. GENERAL DESCRIPTION
+==========================================
+
+The Digital Tagging Dashboard is an R/Shiny application developed
+within Task 4.3 of the bi0SpaCE project.
+
+The dashboard provides two main tabs:
+
+- Data Entry: allows users to enter, update and manage batch information.
+- Data Visualization: allows users to retrieve, inspect and export
+  the information associated with a selected batch.
+
+The information is organised into five categories:
+
+- Raw Materials
+- Production Process
+- Quality Control
+- Logistics
+- Sustainability
+
+The current prototype uses local JSON storage and supports local
+QR code generation. Its modular architecture provides dedicated
+interfaces for future integration with external bi0SpaCE components.
+
+
+2. HOW TO USE THE DASHBOARD
+==========================================
+
+2.1. Data Entry
+------------------------------------------
+
+1. Select the pilot.
+2. Enter the Batch number.
+3. Select the batch start and end dates.
+4. Enter the corresponding start and end times in UTC.
+5. Enter the Output amount and Output unit.
+6. Click "Save batch".
+7. Select the corresponding data category.
+8. Complete the form and save each record individually.
+9. Click "Finish data entry" once all available information
+   has been entered.
+
+The batch end time must be strictly later than the start time.
+
+The calendar allows users to select dates. Times can be selected
+in 15-minute intervals or entered manually using the following
+formats:
+
+HH:MM
+HH:MM:SS
+
+All batch dates and times are expressed in UTC.
+
+Example:
+
+2026-11-06T08:00:00Z
+
+The letter Z indicates UTC. Local times must be converted to UTC
+before using this notation.
+
+Changing the pilot, batch number or batch dates requires the
+corresponding batch details to be confirmed again before
+continuing with data entry.
+
+When an existing batch is selected, its previously stored
+information can be retrieved.
+
+Existing records from earlier versions without batch dates
+are preserved. The missing dates must be completed and confirmed
+before editing.
+
+
+2.2. Data Visualization
+------------------------------------------
+
+1. Open the "Data Visualization" tab.
+2. Select the pilot.
+3. Enter the Batch number.
+4. Click "Search".
+5. Review the available records in each category.
+6. Download the JSON file or generate the QR code if required.
+
+The pilot and batch number are sufficient to retrieve the
+available information.
+
+Batch dates are displayed for reference and do not need to be
+confirmed when consulting an existing batch.
+
+Switching from Data Entry to Data Visualization also retrieves
+the selected batch.
+
+The batch does not need to have been previously entered through
+the dashboard, provided that it is available through the
+configured data source.
+
+Searching for a batch does not create an empty record or modify
+the stored information.
+
+When a different batch is selected, the previous results are
+cleared.
+
+If the requested batch does not exist, the application displays
+a "Batch not found" message.
+
+If the data source cannot be accessed, the corresponding error
+is displayed.
+
+
+3. BATCH MANAGEMENT
+==========================================
+
+3.1. Batch identification
+------------------------------------------
+
+The "Batch number" field represents the batch reference entered
+by the user.
+
+The following metadata fields are used:
+
+metadata.batch_id
+Local batch identifier retained for compatibility with existing
+records.
+
+metadata.batch_number
+Batch number explicitly provided by the user.
+
+metadata.external_batch_id
+Reserved for the technical identifier provided by the Material
+Flow Tracking component (MFT), once resolved.
+
+The user-provided batch number and the external technical
+identifier are not assumed to be identical.
+
+
+3.2. Save batch
+------------------------------------------
+
+The "Save batch" button validates the following information:
+
+- Batch start date and time.
+- Batch end date and time.
+- Output amount, which must be greater than or equal to zero.
+- Output unit, which is mandatory.
+
+The application saves the local batch context and prepares
+the following JSON request body for the future T4.2 integration:
+
+{
+  "start": "...",
+  "end": "...",
+  "outputAmount": 12,
+  "outputUnit": "kg"
+}
+
+This request body contains only the batch details required
+for the corresponding operation.
+
+The five data categories, pilot identifier and batch number
+are excluded from this request body.
+
+The identifiers are provided separately to the connector
+to resolve the target resource.
+
+When an external API has not been configured, the request
+is saved as a JSON file in:
+
+exports/batch_requests/
+
+The application explicitly indicates that the request has
+not been submitted to the external component.
+
+No automatic submissions or retries are performed.
+
+The future T4.2 connector can be configured using:
+
+options(
+  digital_tagging.submit_batch_details =
+    function(pilot_id, batch_number, internal_id, payload) {
+      ...
+    }
+)
+
+The function must:
+
+- Resolve the corresponding technical identifier.
+- Use the agreed HTTP method and endpoint.
+- Apply the agreed authentication mechanism.
+- Validate the response.
+- Return list(confirmed = TRUE) only after successful submission.
+
+The target operation must be confirmed with the corresponding
+component developers.
+
+The architecture diagram identifies a batch finalisation
+interaction with Digital Tagging. The diagram alone does not
+define a write operation to T4.2.
+
+
+3.3. Finish data entry
+------------------------------------------
+
+The "Finish data entry" button allows users to complete the
+data entry session using the information already saved.
+
+It is possible to finish data entry without completing all
+five categories.
+
+The application requests confirmation before closing the
+data entry session and temporarily disabling editing.
+
+The complete batch JSON file is automatically exported to:
+
+exports/
+
+The exported file includes the metadata and the five data
+categories.
+
+The following filename structure is used:
+
+DigitalTagging_<pilot>_<batch>_<date>_<suffix>.json
+
+Only previously saved records are included in the exported
+document.
+
+Unsaved form values are excluded. Each record must therefore
+be saved using its corresponding button before finishing
+data entry.
+
+This operation does not invoke createBatch or finalise
+the Batch Digital Twin.
+
+If the batch information is subsequently modified, the user
+must finish data entry again to generate an updated export.
+
+Previous exported files are preserved.
+
+
+3.4. Update information
+------------------------------------------
+
+The "Update information" button reopens the data entry session
+and allows users to modify previously stored information.
+
+The application displays the existing records and enables
+the corresponding editing operations.
+
+To modify a record:
+
+1. Select the corresponding record.
+2. Click "Edit selected".
+3. Modify the required fields.
+4. Click "Update record".
+
+Changes to the batch start or end dates must be confirmed
+using "Save batch".
+
+The "Update information" operation does not submit a request
+to T4.2.
+
+
+4. APPLICATION STRUCTURE
+==========================================
+
+The application is organised into independent scripts and
+modules to facilitate maintenance and future integration.
+
+
+app.R
+------------------------------------------
+Main application entry point.
+
+Locates the project directory, loads the global configuration,
+user interface and server logic, and creates the Shiny
+application.
+
+
+run_app.R
+------------------------------------------
+Launches the Shiny application from RStudio using the
+appropriate project directory.
+
+
+global.R
+------------------------------------------
+Loads dependencies, application modules, configuration files
+and initial values.
+
+Initialises the application using absolute paths.
+
+
+ui.R
+------------------------------------------
+Defines the user interface, including:
+
+- Batch identification fields.
+- Date and time selectors.
+- Output amount and unit.
+- Main navigation tabs.
+- Data entry forms.
+- Data visualisation tables.
+- Action buttons.
+- JSON export controls.
+- QR code display and download controls.
+
+
+server.R
+------------------------------------------
+Manages the application logic and user interactions.
+
+Its responsibilities include:
+
+- Validating the selected batch context.
+- Processing data entry forms.
+- Creating category records.
+- Retrieving stored information.
+- Editing and deleting records.
+- Managing JSON exports.
+- Generating and displaying QR codes.
+
+Main internal functions include:
+
+get_current()
+Prevents records from being saved without a confirmed
+batch context.
+
+batch_ready()
+Controls the availability of batch-related operations.
+
+persist()
+Saves the updated record and refreshes the application state.
+
+show_saved_json()
+Handles the internally saved JSON record following
+a successful operation.
+
+
+R/utils.R
+------------------------------------------
+Provides utility functions for:
+
+- Text validation.
+- Numerical validation.
+- UTC date and time validation.
+- Identifier management.
+- Table preparation.
+
+
+R/storage.R
+------------------------------------------
+Manages local JSON storage.
+
+Provides functions to create, retrieve, save, update and
+delete records.
+
+The set_batch_context() function validates the batch dates
+and updates the metadata while preserving existing category
+records.
+
+The following public functions are available:
+
+load_batch_record()
+save_batch_record()
+
+IMPORTANT: Do not delete the data/local/ directory.
+
+
+R/data_access.R
+------------------------------------------
+Defines the data access layer through configurable read
+and write adapters.
+
+Separates the application logic from the underlying
+data storage implementation.
+
+This module supports the future integration of external
+data sources and storage services.
+
+
+R/config.R
+------------------------------------------
+Loads the configuration of pilots, process steps, machines
+and parameters.
+
+Controls the categories available for each pilot.
+
+
+R/process_model.R
+------------------------------------------
+Organises production process parameters into a hierarchical
+structure.
+
+The hierarchy includes:
+
+- Process.
+- Process steps.
+- Machines, where applicable.
+- Parameters.
+
+The resulting structure is generated for export purposes.
+
+This module does not write information directly to the
+Process Digital Twin.
+
+
+R/completeness.R
+------------------------------------------
+Calculates the presence of information in the different
+categories according to configurable completeness rules.
+
+The Tag Completeness indicator is provisional and is not
+an official project KPI.
+
+
+R/api_client.R
+------------------------------------------
+Provides functions for retrieving material information
+from MFT when the corresponding connection is configured.
+
+Imported materials are incorporated while avoiding duplicate
+external identifiers.
+
+Externally imported records cannot be edited directly
+through the dashboard.
+
+
+R/qr_service.R
+------------------------------------------
+Manages QR code generation according to the configured mode.
+
+Supports:
+
+- Local QR code generation.
+- QR code generation through an independent API.
+
+Includes the request_batch_qr() function for external
+API requests.
+
+
+R/tagging.R
+------------------------------------------
+Generates the QR code image locally.
+
+The current QR code contains the batch identifier.
+
+
+R/digital_tag_logic.R
+------------------------------------------
+Provides auxiliary functions for prototype exports and
+the preparation of batch finalisation data.
+
+These functions are separate from the standard storage
+operations of the five data categories.
+
+
+api.R
+------------------------------------------
+Defines the standalone Plumber API.
+
+Includes health-check and QR code generation operations.
+
+The actual batch finalisation operation has not yet been
+implemented and returns HTTP status code 501.
+
+
+run_api.R
+------------------------------------------
+Starts the standalone API in a separate R process.
+
+This script is only required when using the independent API.
+
+
+install_packages.R
+------------------------------------------
+Installs the R packages required by the application.
+
+
+COMPROBAR_ARCHIVOS.R
+------------------------------------------
+Checks whether the complete project structure has been
+extracted correctly.
+
+
+tests/
+------------------------------------------
+Contains automated checks covering application startup,
+user interface behaviour, data management, batch context,
+data access and export operations.
+
+
+config/pilots.json
+------------------------------------------
+Contains the editable catalogue of pilots and their
+corresponding process steps.
+
+
+config/completeness_rules.json
+------------------------------------------
+Defines the categories and rules used to calculate
+tag completeness.
+
+
+config/adapter_example.R
+------------------------------------------
+Provides a template for implementing external data access
+adapters.
+
+This file is an implementation example and does not establish
+an operational connection to the bi0SpaCE infrastructure.
+
+
+www/
+------------------------------------------
+Contains CSS stylesheets and project logos.
+
+
+deployment/
+------------------------------------------
+Contains the Dockerfiles required for containerised deployment.
+
+
+compose.yaml
+------------------------------------------
+Defines the container deployment configuration.
+
+
+5. JSON STORAGE AND STRUCTURE
+==========================================
+
+5.1. Local storage
+------------------------------------------
+
+The application maintains one cumulative JSON file for
+each combination of pilot and batch.
+
+The files are stored in:
+
+data/local/
+
+Example:
+
+NAT__NAT-DEMO-001.json
+
+Each save operation updates the corresponding document
+while preserving previously stored information.
+
+The complete JSON document contains:
+
+- Metadata.
+- Raw Materials.
+- Production Process.
+- Quality Control.
+- Logistics.
+- Sustainability.
+
+A separate JSON document is not created for each individual
+data entry action.
+
+The application does not automatically transmit the complete
+JSON document to Process DT, Batch DT or DCOF.
+
+
+5.2. Metadata
+------------------------------------------
+
+The metadata section contains the information required
+to identify and manage the batch.
+
+
+metadata.batch_id
+
+Local identifier associated with the selected batch.
+
+
+metadata.batch_number
+
+Batch reference entered by the user.
+
+
+metadata.external_batch_id
+
+External technical identifier, when available.
+
+
+metadata.batch_start
+
+Start date and time of the production batch.
+
+
+metadata.batch_end
+
+End date and time of the production batch.
+
+
+metadata.created_at
+
+Date and time when the JSON document was created.
+
+
+metadata.updated_at
+
+Date and time of the latest update to the JSON document.
+
+
+metadata.output_amount
+
+Quantity produced during the batch.
+
+
+metadata.output_unit
+
+Unit associated with the output amount.
+
+
+metadata.status
+
+Current status of the batch record.
+
+
+The batch production interval and the document creation
+and modification timestamps represent different concepts.
+
+For example, saving a document at 12:00 does not modify
+the batch end time.
+
+Records created using earlier versions may contain null
+values for output_amount and output_unit.
+
+The current "Save batch" operation requires both fields.
+
+The batch status may remain "draft", since confirming
+the batch details does not finalise an external batch.
+
+
+6. BATCH-LEVEL DATA AND OPTIONAL TIMESTAMPS
+==========================================
+
+Manual information is associated with the selected batch
+by default.
+
+Individual timestamps are optional for the following
+categories:
+
+- Production Process.
+- Quality Control.
+- Logistics.
+- Sustainability.
+
+These categories include the following optional checkbox:
+
+"Add a specific measurement / event time"
+
+
+6.1. Batch-level values
+------------------------------------------
+
+When the checkbox is not selected, the record is stored
+using the following values:
+
+{
+  "timestamp": null,
+  "time_scope": "batch"
+}
+
+The recorded value applies to the batch as a whole.
+
+The application does not generate an artificial measurement
+timestamp.
+
+
+6.2. Measurements and events with a specific timestamp
+------------------------------------------
+
+When the checkbox is selected, the user must provide
+a valid UTC date and time.
+
+Example:
+
+{
+  "timestamp": "2026-11-06T09:30:00Z",
+  "time_scope": "measurement_or_event"
+}
+
+The internal created_at and updated_at timestamps continue
+to be generated automatically.
+
+
+6.3. Raw materials
+------------------------------------------
+
+Raw material records are associated with the entire batch.
+
+Their time_scope is set to "batch" and an individual
+measurement timestamp is not required.
+
+
+6.4. Editing existing records
+------------------------------------------
+
+Existing records containing a measurement timestamp retain
+their original value.
+
+When editing these records, the optional timestamp checkbox
+is automatically selected.
+
+Clearing the checkbox removes the measurement timestamp
+from the edited record.
+
+
+6.5. Process model export
+------------------------------------------
+
+The exported process model includes a batch_context section
+containing the batch production interval.
+
+Batch-level values are exported with a null time value.
+
+These values are not automatically converted into sensor
+observations.
+
+Optional quality control and logistics dates may fall
+outside the production interval.
+
+The application requires the batch start and end dates
+to be valid and chronologically ordered.
+
+
+7. JSON EXAMPLES
+==========================================
+
+The examples/ directory contains cumulative JSON examples
+illustrating how the batch document evolves as information
+is entered, modified or deleted.
+
+
+examples/00_batch_confirmado.json
+------------------------------------------
+Initial batch context containing the metadata and five
+empty category lists.
+
+
+examples/01_raw_materials.json
+------------------------------------------
+A raw material record is added to the batch.
+
+
+examples/02_production_process.json
+------------------------------------------
+A production process parameter is added.
+
+
+examples/03_quality_control.json
+------------------------------------------
+A quality control record is added.
+
+
+examples/04_logistics.json
+------------------------------------------
+A logistics event is added.
+
+
+examples/05_sustainability.json
+------------------------------------------
+A sustainability indicator is added.
+
+
+examples/06_editar_material.json
+------------------------------------------
+The amount of an existing raw material is modified.
+
+The original record_id and created_at values are preserved.
+
+An updated_at timestamp is added to the modified record.
+
+
+examples/07_borrar_material.json
+------------------------------------------
+The previously registered raw material is deleted.
+
+The remaining category records are preserved.
+
+
+examples/08_medicion_con_hora_opcional.json
+------------------------------------------
+An individual measurement is registered with a specific
+UTC timestamp.
+
+
+These files are illustrative examples containing fictional
+identifiers and timestamps.
+
+Examples 00 to 07 demonstrate batch-level information
+without individual measurement timestamps.
+
+Example 08 demonstrates the optional timestamp functionality.
+
+During normal operation, the application uses the values
+entered by the user and the unique identifiers generated
+when saving records.
+
+
+8. JSON EXPORT
+==========================================
+
+The dashboard provides several options for exporting
+the information associated with a batch.
+
+
+8.1. Save JSON
+------------------------------------------
+
+Available in the Data Entry tab.
+
+Saves a complete copy of the selected batch document
+in the following project directory:
+
+exports/
+
+Each export creates a new file.
+
+Only previously saved or retrieved information is included.
+
+Pending form values are excluded from the exported document.
+
+This operation can be performed before finishing data entry.
+
+
+8.2. Finish data entry
+------------------------------------------
+
+Automatically generates a complete JSON export containing
+the metadata and the five data categories.
+
+The exported document is stored in:
+
+exports/
+
+
+8.3. Download JSON
+------------------------------------------
+
+Available in the Data Visualization tab.
+
+Downloads a copy of the complete batch record through
+the web browser.
+
+The downloaded document follows the same structure as
+the locally stored JSON record.
+
+
+8.4. Export process JSON
+------------------------------------------
+
+Generates a hierarchical representation of the production
+process using the following function:
+
+build_process_model()
+
+The resulting document organises the available information
+according to process steps, machines and parameters.
+
+
+8.5. Export location
+------------------------------------------
+
+When the application runs locally in RStudio, the exports/
+directory is located on the user's computer.
+
+If the application is deployed on a server, the exports/
+directory will be located on that server.
+
+Exporting a document creates a copy of the available
+information.
+
+It does not modify the original data source or the configured
+API settings.
+
+Standard form submission continues to use the configured
+storage repository.
+
+JSON viewers have been removed from the dashboard interface.
+The complete JSON document remains available through the
+corresponding export and download options.
+
+
+9. QR CODE GENERATION
+==========================================
+
+9.1. Local QR code generation
+------------------------------------------
+
+The "Show QR" button generates a QR code directly within
+the Shiny application and displays it on the dashboard.
+
+Local QR code generation is enabled by default.
+
+It is not necessary to run run_api.R or open an additional
+RStudio session when using local mode.
+
+The current QR code contains the batch identifier.
+
+It does not contain a URL or the complete batch JSON
+document.
+
+Updating the information associated with an existing batch
+does not change the identifier encoded in the QR code.
+
+The "Download QR" button allows users to download the
+generated image in PNG format.
+
+
+9.2. External QR code API
+------------------------------------------
+
+The request_batch_qr() function is available for future
+integration with an independent QR code API.
+
+To activate API mode, configure the following environment
+variables before launching the dashboard:
+
+Sys.setenv(
+  DIGITAL_TAGGING_QR_MODE = "api",
+  DIGITAL_TAGGING_QR_API_URL = "https://agreed-server"
+)
+
+The URL shown above is an example and must be replaced
+with the agreed service address.
+
+The default value of DIGITAL_TAGGING_QR_MODE is "local".
+
+An example of the JSON request body is:
+
+{
+  "batchId": "NAT-DEMO-001"
+}
+
+The expected response is a QR code image in PNG format.
+
+The complete batch JSON document is not transmitted
+as part of the QR code generation request.
+
+
+10. DATA ACCESS AND EXTERNAL INTEGRATION
+==========================================
+
+10.1. Data access architecture
+------------------------------------------
+
+The R/data_access.R module defines configurable read
+and write adapters.
+
+The R/storage.R module maintains the local storage
+implementation and the public functions:
+
+load_batch_record()
+save_batch_record()
+
+The server.R script uses these functions to retrieve
+and persist batch information.
+
+The batch search operation uses read_batch_record()
+and the configured read adapter.
+
+The current implementation uses local JSON files.
+
+Future connectors may retrieve information from Process DT
+or other agreed data sources and transform it into the
+internal Digital Tagging data model.
+
+The architecture does not assume that Process DT contains
+all the information associated with a batch.
+
+A read adapter may combine information from multiple
+sources according to the pilot, batch identifier and
+production interval.
+
+
+10.2. Adapter configuration
+------------------------------------------
+
+The following environment variables control the data
+access configuration:
+
+
+DIGITAL_TAGGING_READ_ADAPTER
+
+Selects the data source used to retrieve batch information.
+
+
+DIGITAL_TAGGING_WRITE_ADAPTER
+
+Selects the destination used to store batch information.
+
+
+DIGITAL_TAGGING_ADAPTER_SCRIPT
+
+Specifies the path to the script responsible for registering
+external connectors.
+
+
+The default read and write adapters are set to "local".
+
+The following file provides an implementation template:
+
+config/adapter_example.R
+
+Only the local adapter is currently operational.
+
+If an external connector has not been implemented or a
+connection fails, the application displays an error.
+
+The application does not silently switch to local storage
+or report an unsuccessful operation as successful.
+
+Automatic synchronisation is currently unavailable.
+
+
+10.3. Integration requirements
+------------------------------------------
+
+Before activating an external integration, the following
+elements must be agreed with the corresponding component
+developers:
+
+- API endpoints.
+- HTTP methods.
+- Authentication mechanisms.
+- Data schemas.
+- Resource identifiers.
+- Measurement units.
+- Access permissions.
+- Version management.
+- Conflict resolution.
+- Digital Tag storage destination.
+
+The read adapter must combine previously stored information
+and external data when these originate from different sources.
+
+Existing manually entered information must be preserved
+when an external data source returns incomplete information.
+
+The write adapter must confirm successful persistence
+and return the canonical batch record.
+
+If the operation fails, the adapter must return an error.
+
+Mappings to Process DT and the Data Collection and
+Observation Framework (DCOF) will be implemented according
+to the agreed interface specifications.
+
+The dashboard does not automatically write information
+directly to the Batch DT.
+
+The responsibilities of the Batch DT Creator are preserved.
+
+
+11. USER INTERFACE
+==========================================
+
+The dashboard provides the following main action buttons:
+
+- Save batch
+- Search
+- Save JSON
+- Download JSON
+- Show QR
+- Download QR
+- Finish data entry
+- Update information
+- Edit selected
+- Update record
+
+The Digital Tag section contains two main cards:
+
+- Batch data
+- QR code
+
+Success notifications provide concise confirmation messages
+without displaying internal file paths.
+
+Data retrieval and storage errors are displayed to the user.
+
+The "Update information" button is located in a separate
+row with additional top spacing.
+
+The spacing is defined directly in ui.R.
+
+The CSS reference includes a version identifier to prevent
+previously cached styles from being reused.
+
+These visual adjustments do not modify the data storage,
+JSON export or connection logic.
+
+
+12. TESTING AND VERIFICATION
+==========================================
+
+12.1. Automated tests
+------------------------------------------
+
+The following tests can be executed from the project root
+directory using the RStudio console.
+
+
+Batch context validation:
+
+source("tests/batch_context_test.R")
+
+
+Two-tab interface:
+
+source("tests/two_tabs_test.R")
+
+
+User interface contract:
+
+source("tests/ui_contract_test.R")
+
+
+Batch-level values and optional timestamps:
+
+source("tests/batch_values_test.R")
+
+
+Data access adapters:
+
+source("tests/data_access_test.R")
+
+
+Batch search and simulated external data retrieval:
+
+source("tests/view_search_test.R")
+
+
+Local QR code generation and JSON export:
+
+source("tests/local_qr_export_test.R")
+
+
+Batch management actions:
+
+source("tests/batch_actions_test.R")
+
+
+The simulated external data retrieval test does not require
+an operational connection to external bi0SpaCE components.
+
+Execution of these tests must be verified in an R environment.
+
+
+12.2. Manual verification
+------------------------------------------
+
+The following procedure can be used to verify the main
+dashboard functionalities:
+
+1. Launch the application.
+2. Select a pilot and enter a batch number.
+3. Complete the batch dates, output amount and output unit.
+4. Click "Save batch".
+5. Enter and save records in the five data categories.
+6. Finish data entry.
+7. Restart the application.
+8. Open Data Visualization.
+9. Select the pilot and batch number.
+10. Click "Search" without confirming the batch dates.
+11. Verify that the previously stored records are displayed.
+12. Download the complete JSON document.
+13. Generate and download the QR code.
+14. Reopen the batch using "Update information".
+15. Modify an existing record.
+16. Verify that the changes have been stored correctly.
+17. Verify that the QR code retains the same batch identifier.
+18. Finish data entry again and check the updated JSON export.
+
+
+13. CURRENT IMPLEMENTATION STATUS
+==========================================
+
+The current Digital Tagging prototype supports:
+
+- Batch identification and management.
+- Manual data entry.
+- Batch information retrieval.
+- Record editing and deletion.
+- Local JSON storage.
+- JSON export and download.
+- Hierarchical process model export.
+- Local QR code generation.
+- QR code download.
+- Configurable tag completeness assessment.
+- Configurable data access adapters.
+
+The following functionalities require further integration
+with the corresponding bi0SpaCE components:
+
+- Automatic retrieval of external batch identifiers.
+- Operational integration with MFT.
+- Retrieval of automatically acquired measurements via DCOF.
+- Operational integration with Process DT.
+- External data persistence.
+- Integration with the Batch DT Creator.
+- Automatic batch finalisation.
+
+The modular structure of the application allows these
+functionalities to be incorporated progressively as the
+corresponding interfaces become available.
