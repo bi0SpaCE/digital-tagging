@@ -1,0 +1,19 @@
+bi0SpaCE T4.3 – DIGITAL TAGGING: TWO MAIN TABS
+1. Download the COMPLETE ZIP file and select "Extract All" in Windows.
+2. Navigate to the T43_Dashboard_Integrado_v0.5.1_CORREGIDO folder.
+3. Open DigitalTagging_API_Demo.Rproj from that folder (double-click).
+4. Check that R/utils.R and config/pilots.json are visible in the Files pane.
+5. Run the following commands in the RStudio console:
+   source("install_packages.R")   # Only if packages are missing
+   source("run_app.R")
+6. Enter the pilot, Batch ID, and start and end times in UTC. Click Confirm / save batch details. Then enter the data in Data Entry. Open CODE_AND_JSON_GUIDE.txt.
+7. In Data Visualization, review the tables, export the JSON file and, if the standalone API is running, view the QR code.
+8. To modify a record, select it in Data Visualization and click Edit selected. Save the changes using the form that opens.
+If you already have records from the previous version, COPY the JSON files from the old data/local/ folder to the new data/local/ folder BEFORE running the application. Never delete the original JSON files. The new folder is empty.
+
+The QR API is INDEPENDENT and must be started in a separate RStudio session. For an API running on port 6730, run the following command BEFORE launching the dashboard:
+Sys.setenv(DIGITAL_TAGGING_QR_API_URL = "http://127.0.0.1:6730")
+
+The dashboard stores data LOCALLY. It does not read from or write to the Process DT or Batch DT, and it does not create actual production batches. The Tag Completeness indicator remains PROVISIONAL (it is not an official KPI).
+
+BATCH-LEVEL DATA: Do not enter timestamps for every variable. Tick the optional date/time checkbox only for specific measurements or events.
