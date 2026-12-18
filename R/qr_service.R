@@ -1,9 +1,4 @@
-# ============================================================
-# QR API CLIENT (v0.5)
-# IMPORTANT: QR generation is NOT implemented here.
-# We only call the separately running Plumber QR API and
-# display the PNG returned by POST /generate-tag.
-# ============================================================
+# QR mode selection: local by default, optional independent HTTP service.
 qr_api_base_url <- function() {
   url <- Sys.getenv("DIGITAL_TAGGING_QR_API_URL",
                     unset = "http://127.0.0.1:8000")
@@ -23,6 +18,8 @@ request_batch_qr <- function(batch_id) {
   request <- httr2::request(endpoint)
   request <- httr2::req_body_json(request, list(batchId = batch_id),
                                   auto_unbox = TRUE)
+  token <- Sys.getenv("DIGITAL_TAGGING_API_TOKEN", unset = "")
+  if (nzchar(token)) request <- httr2::req_auth_bearer_token(request, token)
   request <- httr2::req_timeout(request, seconds = 10)
   response <- tryCatch(httr2::req_perform(request), error = function(e) {
     stop("QR API is not available at ", qr_api_base_url(),

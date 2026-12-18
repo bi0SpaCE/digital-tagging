@@ -22,7 +22,49 @@ local_data_dir <- function() {
 }
 
 batch_file <- function(pilot_id, batch_id) {
-  file.path(local_data_dir(), paste0(safe_key(pilot_id), "__", safe_key(batch_id), ".json"))
+  pilot_id <- require_text(pilot_id, "Pilot ID")
+  batch_id <- require_text(batch_id, "Batch ID")
+  
+  directory <- local_data_dir()
+  
+  # Collision-resistant filename for new batches.
+  key <- batch_storage_key(pilot_id, batch_id)
+  path <- file.path(directory, paste0("batch_", key, ".json"))
+  
+  if (file.exists(path)) return(path)
+  
+  # Preserve compatibility with existing batch files.
+  legacy_path <- file.path(
+    directory,
+    paste0(safe_key(pilot_id), "__",
+           safe_key(batch_id), ".json")
+  )
+  
+  if (file.exists(legacy_path)) {
+    existing <- read_local_json(legacy_path)
+    
+    # Reuse a legacy file only if its identity matches.
+    if (identical(existing$metadata$pilot_id, pilot_id) &&
+        identical(existing$metadata$batch_id, batch_id)) {
+      return(legacy_path)
+    }
+  }
+  
+  path
+}
+
+# Never silently replace a damaged file with a new batch.
+read_local_json <- function(path) {
+  tryCatch({
+    record <- jsonlite::fromJSON(path, simplifyVector = FALSE)
+    if (!is.list(record) || !is.list(record$metadata) ||
+        !is_text(record$metadata$pilot_id) || !is_text(record$metadata$batch_id))
+      stop("Invalid batch metadata.")
+    record
+  }, error = function(e) {
+    stop("Cannot read batch JSON ", basename(path), ": ",
+         conditionMessage(e), ". File left unchanged.", call. = FALSE)
+  })
 }
 
 new_batch_record <- function(pilot, batch_id) {
@@ -53,23 +95,87 @@ new_batch_record <- function(pilot, batch_id) {
 local_load_batch_record <- function(pilot, batch_id) {
   path <- batch_file(pilot$id, batch_id)
   if (!file.exists(path)) return(NULL)
-  record <- jsonlite::fromJSON(path, simplifyVector = FALSE)
+  record <- read_local_json(path)
   if (!identical(record$metadata$pilot_id, pilot$id) ||
       !identical(record$metadata$batch_id, batch_id)) {
     stop("Saved record does not match selected pilot and batch.")
   }
+  # Distinguish an opened legacy file from a newly created unsaved draft.
+  attr(record, "dt_legacy_loaded") <- is.null(record$metadata$revision)
   record
 }
 
 local_save_batch_record <- function(record) {
-  path <- batch_file(record$metadata$pilot_id, record$metadata$batch_id)
+  pilot_id <- record$metadata$pilot_id
+  batch_id <- record$metadata$batch_id
+  # Acquire the same identity-based lock even for legacy filenames.
+  lock_path <- file.path(local_data_dir(),
+                        paste0("batch_", batch_storage_key(pilot_id, batch_id), ".lock"))
+  lock <- filelock::lock(lock_path, timeout = 5000)
+  
+  if (is.null(lock)) {
+    stop("Batch is busy. Please try again.",
+         call. = FALSE)
+  }
+  
+  on.exit(filelock::unlock(lock), add = TRUE)
+  path <- batch_file(pilot_id, batch_id)
+  
+  # Check whether another session has modified the batch.
+  if (file.exists(path)) {
+    existing <- read_local_json(path)
+    
+    if (!identical(existing$metadata$pilot_id,
+                   record$metadata$pilot_id) ||
+        !identical(existing$metadata$batch_id,
+                   record$metadata$batch_id)) {
+      stop("Saved record does not match selected pilot and batch.",
+           call. = FALSE)
+    }
+    
+    if ((is.null(existing$metadata$revision) &&
+         !isTRUE(attr(record, "dt_legacy_loaded"))) ||
+        !identical(existing$metadata$revision,
+                   record$metadata$revision)) {
+      stop("Batch modified by another session. Reload the batch before saving.",
+           call. = FALSE)
+    }
+    
+  } else if (!is.null(record$metadata$revision) ||
+             isTRUE(attr(record, "dt_legacy_loaded"))) {
+    stop("Batch file is no longer available. Reload the batch.",
+         call. = FALSE)
+  }
+  
+  # Assign a unique revision to every successful update.
+  attr(record, "dt_legacy_loaded") <- NULL
+  record$metadata$revision <- uuid::UUIDgenerate()
   record$metadata$updated_at <- utc_time()
-  # Write a complete JSON file first, then replace the old file.
-  tmp <- tempfile(tmpdir = dirname(path), fileext = ".json")
+  
+  # Write the updated record to a temporary file.
+  tmp <- tempfile(tmpdir = dirname(path),
+                  fileext = ".tmp")
+  
   on.exit(if (file.exists(tmp)) unlink(tmp), add = TRUE)
-  jsonlite::write_json(record, path = tmp, pretty = TRUE, auto_unbox = TRUE, null = "null")
-  if (file.exists(path)) unlink(path)
-  if (!file.rename(tmp, path)) stop("Failed to save: ", path)
+  
+  jsonlite::write_json(
+    record, path = tmp, pretty = TRUE,
+    auto_unbox = TRUE, null = "null"
+  )
+  
+  # Validate the temporary JSON.
+  if (!jsonlite::validate(paste(readLines(tmp, warn = FALSE),
+                                collapse = "\n"))) {
+    stop("Invalid JSON. Original batch file preserved.",
+         call. = FALSE)
+  }
+  
+  # Replace the original without deleting it first.
+  if (!file.rename(tmp, path)) {
+    stop("Failed to save. Original batch file preserved: ",
+         path, call. = FALSE)
+  }
+  
   record
 }
 
@@ -79,13 +185,27 @@ list_local_batches <- function(pilot_id) {
   if (!length(paths)) return(character())
   result <- character()
   for (path in paths) {
-    entry <- tryCatch(jsonlite::fromJSON(path, simplifyVector = FALSE),
-                      error = function(e) NULL)
+    entry <- tryCatch(read_local_json(path), error = function(e) {
+      warning(conditionMessage(e), call. = FALSE)
+      NULL
+    })
     if (!is.null(entry) && identical(entry$metadata$pilot_id, pilot_id)) {
       result <- c(result, entry$metadata$batch_id)
     }
   }
   sort(unique(result))
+}
+
+has_duplicate_record <- function(record, category, item, exclude_id = NULL) {
+  ignored <- c("record_id", "created_at", "updated_at")
+  keys <- setdiff(names(item), ignored)
+  if (!length(keys)) return(FALSE)
+  any(vapply(record[[category]] %||% list(), function(existing) {
+    if (!is.null(exclude_id) && identical(existing$record_id, exclude_id)) return(FALSE)
+    all(vapply(keys, function(key) {
+      isTRUE(all.equal(existing[[key]], item[[key]], check.attributes = FALSE))
+    }, logical(1)))
+  }, logical(1)))
 }
 
 add_to_category <- function(record, category, item) {

@@ -87,6 +87,7 @@ batch_context_controls <- shiny::div(class = "dt-context-bar dt-context-clean",
           choices = c("", sprintf("%02d:%02d", rep(0:23, each = 4), rep(c(0,15,30,45),24))),
           options = list(create = TRUE, persist = FALSE, placeholder = "Select or type a time")))
     ),
+    shiny::p(class = "help-block", "Enter dates and times in UTC, not local factory time. Convert the local time before saving."),
     shiny::div(class = "dt-date-grid",
       shiny::numericInput("batch_output_amount", "Output amount", value = NA_real_, min = 0),
       shiny::textInput("batch_output_unit", "Output unit", value = "", placeholder = "e.g. kg, L")
@@ -98,7 +99,8 @@ batch_context_controls <- shiny::div(class = "dt-context-bar dt-context-clean",
       shiny::actionButton("save_entry_json", "Save JSON", icon = shiny::icon("save")),
       shiny::uiOutput("batch_context")
     ),
-    shiny::div(class = "dt-feedback", role = "status", shiny::textOutput("entry_export_path"))
+    shiny::div(class = "dt-feedback", role = "status", shiny::textOutput("delivery_status"),
+      shiny::textOutput("entry_export_path"))
   )
 )
 

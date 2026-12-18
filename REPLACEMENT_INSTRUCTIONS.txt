@@ -1,0 +1,9 @@
+Replacing an existing project safely
+Stop the dashboard/API. Back up the entire current project and any external local data.
+Extract the new ZIP separately. Run its installer and tests first.
+Copy only your original data/local and exports folders if needed, or configure the original data directory.
+Never overwrite your saved JSON with the supplied synthetic example.
+Existing JSON filenames remain supported; new files use SHA-256 identity-based names.
+Keep your existing Git working tree and history; copy reviewed source changes only.
+Remove obsolete HOW_TO_EDIT.md.md and REPALCEMEN_INSTRUCTIONS.txt from the repository after checking their replacements.
+Do not commit data/local, exports, credentials, history or RStudio user files.

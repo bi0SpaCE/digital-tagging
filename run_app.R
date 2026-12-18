@@ -1,17 +1,6 @@
-# ============================================================
-# run_app.R - INICIAR DIGITAL TAGGING (v0.5.1)
-#
-# INSTRUCCIONES:
-# 1. Descomprime el ZIP completo.
-# 2. Abre DigitalTagging_API_Demo.Rproj.
-# 3. En la consola de RStudio: source("run_app.R")
-#
-# Tambien funciona si se usa source("C:/.../run_app.R")
-# con la ruta completa desde otra carpeta.
-# ============================================================
-
+# Start Digital Tagging from the project directory, via source() or Rscript.
 if (!requireNamespace("shiny", quietly = TRUE)) {
-  stop("Falta 'shiny'. Instala paquetes con source('install_packages.R').",
+  stop("Package shiny is required. Run source('install_packages.R').",
        call. = FALSE)
 }
 
@@ -23,11 +12,12 @@ if (!requireNamespace("shiny", quietly = TRUE)) {
     ))))
 }
 
-.dt_sources <- unlist(lapply(sys.frames(), function(frame) {
-  path <- tryCatch(frame$ofile, error = function(e) NULL)
-  if (is.character(path) && length(path) == 1L && !is.na(path) &&
-      nzchar(path)) path else character()
-}), use.names = FALSE)
+.dt_sources <- unlist(lapply(sys.frames(), function(frame) {path <- tryCatch(frame$ofile, error = function(e) NULL)
+if (is.character(path) && length(path) == 1L && !is.na(path) &&
+    nzchar(path)) path else character()}), use.names = FALSE)
+
+.dt_sources <- c(as.character(.dt_sources), sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)))
+
 .dt_sources <- .dt_sources[basename(.dt_sources) == "run_app.R"]
 .dt_candidates <- c(
   if (length(.dt_sources)) dirname(normalizePath(
@@ -49,26 +39,25 @@ if (requireNamespace("rstudioapi", quietly = TRUE)) {
 
 if (!length(.dt_matches)) {
   stop(paste0(
-    "No encuentro el proyecto completo.\n",
-    "Carpeta actual: ", getwd(), "\n",
-    "Asegurate de que config/pilots.json y R/utils.R\n",
-    "estan junto a app.R, global.R y run_app.R.\n",
-    "Abre DigitalTagging_API_Demo.Rproj antes de ejecutar."
+    "Unable to locate the complete project.\n",
+    "Current directory: ", getwd(), "\n",
+    "Ensure config/pilots.json and R/utils.R\n",
+    "are alongside app.R, global.R and run_app.R.\n",
+    "Open DigitalTagging_API_Demo.Rproj before running."
   ), call. = FALSE)
 }
 project_dir <- normalizePath(.dt_matches[[1L]], winslash = "/",
                              mustWork = TRUE)
-message("Iniciando Digital Tagging desde: ", project_dir)
+message("Starting Digital Tagging from: ", project_dir)
 
 host <- Sys.getenv("DIGITAL_TAGGING_APP_HOST", unset = "127.0.0.1")
 port <- suppressWarnings(as.integer(Sys.getenv(
   "DIGITAL_TAGGING_APP_PORT", unset = "3838"
 )))
 if (is.na(port) || port < 1L || port > 65535L) {
-  stop("DIGITAL_TAGGING_APP_PORT no es un puerto valido.", call. = FALSE)
+  stop("DIGITAL_TAGGING_APP_PORT is not a valid port.", call. = FALSE)
 }
 
-# Shiny recibe la carpeta completa, no una seleccion de archivo .R.
-# Las rutas internas ya se resuelven de manera absoluta desde app.R.
+# Run the complete application directory; app.R resolves its modules.
 shiny::runApp(appDir = project_dir, host = host, port = port,
               launch.browser = interactive())

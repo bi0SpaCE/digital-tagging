@@ -1,12 +1,20 @@
 # Optional DEVELOPMENT container. Keep UI restricted to trusted users.
 FROM rocker/r-ver:4.4.2
+ARG DT_UID=1000
+ARG DT_GID=1000
+ARG DT_CRAN_REPO=
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    libcurl4-openssl-dev libssl-dev libpng-dev && \
+    libcurl4-openssl-dev libssl-dev libpng-dev \
+    libsodium-dev libuv1-dev && \
     rm -rf /var/lib/apt/lists/*
 COPY install_packages.R ./
-RUN Rscript install_packages.R
+RUN DT_CRAN_REPO="${DT_CRAN_REPO}" Rscript install_packages.R
 COPY . ./
+RUN mkdir -p /app/data/local /app/exports /home/digital-tagging && \
+    chown -R "${DT_UID}:${DT_GID}" /app/data /app/exports /home/digital-tagging
+ENV HOME=/home/digital-tagging
+USER ${DT_UID}:${DT_GID}
 ENV DIGITAL_TAGGING_APP_HOST=0.0.0.0 DIGITAL_TAGGING_APP_PORT=3838
 EXPOSE 3838
 CMD ["Rscript", "run_app.R"]

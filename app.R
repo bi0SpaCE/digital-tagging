@@ -1,21 +1,10 @@
-# ============================================================
-# app.R - ENTRADA PRINCIPAL DE SHINY (v0.5.1)
-#
-# Puedes abrir el proyecto .Rproj y pulsar "Run App" o usar
-#   source("run_app.R")
-#
-# CORRECCION: cargamos global.R, ui.R y server.R usando sus
-# rutas ABSOLUTAS. No dependemos del directorio de trabajo
-# de RStudio para encontrar R/utils.R o los demas modulos.
-# ============================================================
-
-# Buscar el app.R que se esta ejecutando entre los frames de R.
-# Esta informacion existe tanto al usar Run App como source().
+# Shiny entry point; resolve and load project modules.
 .dt_app_source_files <- unlist(lapply(sys.frames(), function(frame) {
   path <- tryCatch(frame$ofile, error = function(e) NULL)
   if (is.character(path) && length(path) == 1L && !is.na(path) &&
       nzchar(path)) path else character()
 }), use.names = FALSE)
+.dt_app_source_files <- as.character(.dt_app_source_files)
 .dt_app_source_files <- .dt_app_source_files[
   basename(.dt_app_source_files) == "app.R"
 ]
@@ -45,16 +34,16 @@ if (requireNamespace("rstudioapi", quietly = TRUE)) {
 ]
 if (!length(.dt_matches)) {
   stop(paste0(
-    "Digital Tagging: no se encuentra la carpeta completa del proyecto.\n",
-    "Comprueba que app.R, global.R, R/utils.R y config/pilots.json ",
-    "estan dentro de la MISMA carpeta.\n",
-    "Abre DigitalTagging_API_Demo.Rproj y usa source('run_app.R')."
+    "Digital Tagging: complete project directory not found.\n",
+    "Check that app.R, global.R, R/utils.R and config/pilots.json ",
+    "are in the SAME directory.\n",
+    "Open DigitalTagging_API_Demo.Rproj and use source('run_app.R')."
   ), call. = FALSE)
 }
 DT_PROJECT_ROOT <- normalizePath(.dt_matches[[1L]], winslash = "/",
                                   mustWork = TRUE)
 
-# Los tres scripts usan el mismo entorno para compartir cfg y funciones.
+# Share configuration and functions across the three scripts.
 source(file.path(DT_PROJECT_ROOT, "global.R"), local = TRUE)
 source(file.path(DT_PROJECT_ROOT, "ui.R"), local = TRUE)
 source(file.path(DT_PROJECT_ROOT, "server.R"), local = TRUE)

@@ -10,6 +10,7 @@ server <- function(input, output, session) {
   record_exists <- shiny::reactiveVal(FALSE)
   search_status <- shiny::reactiveVal("")
   last_saved <- shiny::reactiveVal(NULL)
+  delivery_status <- shiny::reactiveVal("")
   editing <- shiny::reactiveValues(
     raw_materials = NULL, production_process = NULL,
     quality_control = NULL, logistics = NULL, sustainability = NULL
@@ -17,6 +18,7 @@ server <- function(input, output, session) {
   pending_finish <- shiny::reactiveVal(NULL)
   pending_delete <- shiny::reactiveVal(NULL)
   qr_cache <- shiny::reactiveVal(NULL)
+  qr_error <- shiny::reactiveVal("")
 
   # A record can only be updated in the pilot and batch where it was opened.
   active_edit_id <- function(category) {
@@ -50,6 +52,7 @@ server <- function(input, output, session) {
     record <- get_current()
     item$time_scope <- if (is_text(item$timestamp)) "measurement_or_event" else "batch"
     selected_id <- active_edit_id(category)
+    duplicate <- has_duplicate_record(record, category, item, selected_id)
     if (is.null(selected_id)) {
       persist(add_to_category(record, category, item), new_label)
     } else {
@@ -57,6 +60,9 @@ server <- function(input, output, session) {
               "Record updated")
       clear_edit(category)
     }
+    if (duplicate) shiny::showNotification(
+      "A matching record already exists. The new value was saved; review possible duplicates.",
+      type = "warning", duration = 10)
   }
 
   # ==========================================================
@@ -125,7 +131,9 @@ server <- function(input, output, session) {
   # confirmation is required each time the pilot/batch context changes.
   update_batch_time <- function(prefix, value) {
     parts <- split_batch_time(value)
-    shiny::updateDateInput(session, paste0(prefix, "_date"), value = parts$date)
+    # A valid date and blank time instead of NA prevent invalid date-string warnings.
+    date <- if (is.na(parts$date)) as.Date(Sys.time(), tz = "UTC") else parts$date
+    shiny::updateDateInput(session, paste0(prefix, "_date"), value = date)
     choices <- unique(c("", sprintf("%02d:%02d", rep(0:23, each = 4), rep(c(0,15,30,45),24)), parts$time))
     shiny::updateSelectizeInput(session, paste0(prefix, "_time"), choices = choices, selected = parts$time)
   }
@@ -138,11 +146,13 @@ server <- function(input, output, session) {
     search_status("")
     confirmed_context(NULL)
     last_saved(NULL)
+    delivery_status("")
     for (prefix in c("proc", "qc", "log", "sus")) {
       shiny::updateCheckboxInput(session, paste0(prefix, "_has_time"), value = FALSE)
       shiny::updateTextInput(session, paste0(prefix, "_timestamp"), value = "")
     }
     qr_cache(NULL)
+    qr_error("")
     pending_delete(NULL)
     for (category in record_categories()) clear_edit(category)
     update_batch_time("batch_start", NULL)
@@ -169,8 +179,10 @@ server <- function(input, output, session) {
     record_exists(FALSE)
     confirmed_context(NULL)
     last_saved(NULL)
+    delivery_status("")
     pending_delete(NULL)
     qr_cache(NULL)
+    qr_error("")
     for (category in record_categories()) clear_edit(category)
     tryCatch({
       id <- require_text(input$batch_id, "Batch number")
@@ -231,8 +243,15 @@ server <- function(input, output, session) {
   shiny::observeEvent(input$confirm_batch_context, {
     safely({
       id <- require_text(input$batch_id, "Batch number")
-      # Re-read the selected file before changing its metadata, keeping categories.
-      record <- load_batch_record(get_selected_pilot(), id)
+      # Use the session's loaded revision to detect concurrent changes.
+      record <- current()
+      if (is.null(record)) {
+        if (!is.null(read_batch_record(get_selected_pilot(), id)))
+          stop("Batch already exists. Search for it before editing.")
+        record <- new_batch_record(get_selected_pilot(), id)
+      } else {
+        record <- get_selected_record()
+      }
       context <- entered_context()
       record <- save_batch_finalisation_inputs(record, context$batch_start, context$batch_end,
         context$output_amount, context$output_unit)
@@ -245,9 +264,12 @@ server <- function(input, output, session) {
       entry_closed(FALSE)
       confirmed_context(entered_context())
       show_saved_json(record, "Batch details saved")
+      delivery_status("Saved in the configured repository; remote receipt not confirmed.")
       delivery <- submit_batch_details(record)
-      shiny::showNotification(if (delivery$status == "sent") "Batch details sent."
-        else "Batch saved locally. API request prepared; not sent.", type = "message", duration = 8)
+      delivery_status(if (delivery$status == "sent") "Batch details delivered and confirmed."
+        else "Batch saved locally. Request prepared, NOT sent to the platform.")
+      shiny::showNotification(delivery_status(), type = if (delivery$status == "sent") "message" else "warning",
+                              duration = 10)
     })
   })
 
@@ -307,6 +329,7 @@ server <- function(input, output, session) {
   shiny::observeEvent(input$update_information, { reopen_information() })
   shiny::observeEvent(input$update_from_view, { reopen_information() })
 
+  output$delivery_status <- shiny::renderText(delivery_status())
   output$batch_ready <- shiny::reactive({ batch_ready() })
   shiny::outputOptions(output, "batch_ready", suspendWhenHidden = FALSE)
 
@@ -782,10 +805,9 @@ server <- function(input, output, session) {
     safely({
       record <- get_current()
       if (!mft_is_configured()) stop("MFT is not configured; no request was sent.")
-      result <- get_mft_batch(record$metadata$batch_id)
-      if (is_text(result$id) && !identical(result$id, record$metadata$batch_id)) {
-        stop("MFT returned a different batch ID.")
-      }
+      lookup_id <- record$metadata$external_batch_id %||% record$metadata$batch_id
+      result <- get_mft_batch(lookup_id)
+      record <- validate_mft_batch_identity(record, result)
       merged <- merge_materials_from_mft(record, result)
       persist(merged$record, paste(merged$count, "new materials imported from MFT."))
     })
@@ -862,7 +884,11 @@ server <- function(input, output, session) {
     safely({
       record <- get_selected_record()
       qr_cache(NULL)
-      bytes <- get_batch_qr(record$metadata$batch_id)
+      qr_error("")
+      bytes <- tryCatch(get_batch_qr(record$metadata$batch_id), error = function(e) {
+        qr_error(conditionMessage(e))
+        stop(e)
+      })
       qr_cache(list(pilot_id = input$pilot,
                     batch_id = record$metadata$batch_id, png = bytes))
       shiny::showNotification("QR ready.",
@@ -873,7 +899,8 @@ server <- function(input, output, session) {
   output$qr_status <- shiny::renderUI({
     if (!isTRUE(view_ready())) return(NULL)
     shiny::div(class = "dt-qr-status",
-      if (isTRUE(qr_context_ok())) "QR ready to view and download."
+      if (nzchar(qr_error())) paste("QR unavailable:", qr_error())
+      else if (isTRUE(qr_context_ok())) "QR ready to view and download."
       else "Click Show QR to generate the batch code.")
   })
 

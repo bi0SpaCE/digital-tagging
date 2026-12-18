@@ -1,0 +1,34 @@
+# Git repository
+.git
+.gitignore
+
+# RStudio and local R files
+.Rproj.user
+.Rhistory
+.RData
+.Ruserdata
+*.Rproj
+
+# Credentials and environment variables
+.Renviron
+.Renviron.*
+.env
+.env.*
+
+# Local pilot data and generated exports
+data/
+exports/
+
+# Temporary files
+*.tmp
+*.bak
+*.log
+
+# Operating system files
+.DS_Store
+Thumbs.db
+**/.git
+**/.Renviron
+**/.Renviron.*
+**/.env
+**/.env.*

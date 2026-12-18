@@ -53,7 +53,12 @@ rsconnect/
 src/*.o
 src/*.so
 src/*.dll
-examples/
 exports/
-tests/
 data/
+
+.env.*
+.Renviron.*
+!.Renviron.example
+*.lock
+*.tmp
+*.bak

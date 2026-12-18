@@ -4,15 +4,30 @@ services:
     build:
       context: .
       dockerfile: deployment/Dockerfile.shiny
+      args:
+        DT_UID: "${DT_UID:-1000}"
+        DT_GID: "${DT_GID:-1000}"
+        DT_CRAN_REPO: "${DT_CRAN_REPO:-}"
     ports:
       - "127.0.0.1:3838:3838"
+    environment:
+      DIGITAL_TAGGING_QR_MODE: "${DIGITAL_TAGGING_QR_MODE:-local}"
+      DIGITAL_TAGGING_QR_API_URL: "http://api:8000"
+      DIGITAL_TAGGING_API_TOKEN: "${DIGITAL_TAGGING_API_TOKEN:-}"
     volumes:
       - ./data/local:/app/data/local
+      - ./exports:/app/exports
     restart: unless-stopped
   api:
     build:
       context: .
       dockerfile: deployment/Dockerfile.api
+      args:
+        DT_UID: "${DT_UID:-1000}"
+        DT_GID: "${DT_GID:-1000}"
+        DT_CRAN_REPO: "${DT_CRAN_REPO:-}"
     ports:
       - "127.0.0.1:8000:8000"
+    environment:
+      DIGITAL_TAGGING_API_TOKEN: "${DIGITAL_TAGGING_API_TOKEN:-}"
     restart: unless-stopped

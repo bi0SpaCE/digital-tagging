@@ -60,7 +60,7 @@ The default application is a **local prototype**. It stores JSON files in the pr
 
 The visible field is **Batch number**. For compatibility with earlier local files, the application still uses `metadata.batch_id` as its local batch key and adds `metadata.batch_number` when Save batch is used.
 
-This does not prove that the entered number is a valid technical MFT identifier. A future integration must resolve or validate that relationship. `metadata.external_batch_id` is reserved for an external technical identifier when available; the local dashboard does not obtain it automatically.
+This does not prove that the entered number is a valid technical MFT identifier. A future integration must resolve or validate that relationship. `metadata.external_batch_id` is reserved for an external technical identifier when available; the optional MFT client stores it only after verifying the response against the selected batch. No unconfirmed lookup endpoint is assumed.
 
 ## 2. Install and start the dashboard
 
@@ -68,11 +68,18 @@ This does not prove that the entered number is a valid technical MFT identifier.
 
 Use a computer with R and, preferably, RStudio. The supplied development Dockerfiles use R 4.4.2; this is not a statement that all other R versions have been tested.
 
-The installation script installs these packages if they are missing:
+The installation script installs these packages if they are missing and prints the installed versions:
 
-`shiny`, `shinydashboard`, `jsonlite`, `qrcode`, `png`, `uuid`, `plumber`, `httr2`.
+`shiny`, `shinydashboard`, `jsonlite`, `qrcode`, `png`, `uuid`, `plumber`, `httr2`, `filelock`, `digest`.
 
-Internet access is needed to install packages. With packages installed and the default local settings, normal data entry, local exports and QR generation do not require an external API.
+On Debian/Ubuntu, install R and its build tools, then install the native libraries needed by the R packages (adapt package names to the distribution if necessary):
+
+```sh
+sudo apt-get update
+sudo apt-get install -y build-essential libcurl4-openssl-dev libssl-dev libpng-dev libsodium-dev libuv1-dev
+```
+
+Internet access is needed to install packages. With packages installed and the default local settings, normal data entry, local exports and QR generation do not require an external API. The installer honours the configured R repository; optionally set `DT_CRAN_REPO` to an approved CRAN snapshot. This is not a complete dependency lockfile: record the versions from a verified clean installation before claiming reproducible builds.
 
 ### First start in RStudio
 
@@ -84,13 +91,19 @@ Internet access is needed to install packages. With packages installed and the d
 source("install_packages.R")
 ```
 
-4. Start the dashboard:
+4. Run the grouped regression checks while the dashboard is stopped:
+
+```r
+source("tests/run_all.R")
+```
+
+5. Start the dashboard:
 
 ```r
 source("run_app.R")
 ```
 
-5. Open `http://127.0.0.1:3838` if the browser does not open automatically.
+6. Open `http://127.0.0.1:3838` if the browser does not open automatically.
 
 The application occupies that R session while it is running. Use RStudio's Stop button or Escape in the console to stop it before restarting.
 
@@ -225,7 +238,7 @@ There are several different outputs. They serve different purposes.
 
 | Output | Location | Content | Trigger |
 | --- | --- | --- | --- |
-| Working batch record | `data/local/<pilot>__<batch>.json` by default | Metadata and all five categories | Save batch, category saves, updates and other persistence actions |
+| Working batch record | `data/local/batch_<SHA-256>.json` by default; matching legacy filenames are retained | Metadata and all five categories | Save batch, category saves, updates and other persistence actions |
 | Batch-details request | `exports/batch_requests/batch_details_*.json` in default mode | Only start, end, outputAmount and outputUnit | Save batch when no submission callback is registered |
 | Full Digital Tagging snapshot | `exports/DigitalTagging_<pilot>_<batch>_<time>_<suffix>.json` | Full saved record | Save JSON or Finish data entry |
 | Browser JSON download | Browser-selected download location | Full saved record | Download JSON |
@@ -270,6 +283,8 @@ Record identifiers are generated automatically. Updating a record preserves its 
 The full export contains the flat production-process records used by the forms. **Export process JSON** builds a separate hierarchical view: process → steps → step parameters and/or machines → machine parameters. This is prototype modelling, not an AAS-compliant export or an uploaded Process DT.
 
 ### Important storage behaviour
+
+New working files use a stable SHA-256 key derived from the exact pilot and batch identifiers. Existing matching legacy files remain readable and update in place. Local writes use a separate per-batch file lock, revision checks and a validated temporary JSON followed by replacement without first deleting the original. If replacement fails, the original is preserved. Reload the batch after a concurrency conflict. These are local-file safeguards, not distributed transactions or a backup strategy. Corrupt records are reported, not overwritten. Matching category values trigger a warning rather than automatically dropping legitimate repeated measurements.
 
 The full JSON, the four-field request and the QR PNG are separate artifacts. The PNG is not embedded in the JSON. Saving a category updates the working record but does not create a fresh export snapshot.
 
@@ -318,6 +333,8 @@ To return to local QR generation, stop the dashboard, set the mode and restart:
 Sys.setenv(DIGITAL_TAGGING_QR_MODE = "local")
 source("run_app.R")
 ```
+
+The API accepts a batch identifier of up to 256 UTF-8 bytes, rejects control characters and URI-style payloads, and limits request bodies to 65,536 bytes. The optional `DIGITAL_TAGGING_API_TOKEN` must match in the API and dashboard processes; when it is set, POST requests need a bearer token. Keep it outside version control. The default local-only API has no token, no permissive cross-origin policy, and is not suitable for public exposure. A production deployment needs TLS, authorization, rate limiting, and an agreed QR URL policy.
 
 The supplied API also exposes `GET /health`. Its reserved `POST /batch/<id>/finalize` route returns **501 Not Implemented**: it is not connected to real batch creation. In the intended platform workflow, Batch DT Creator would be responsible for storing the PNG returned by tag generation.
 
@@ -412,13 +429,13 @@ The record is persisted before submission. If submission fails, the saved record
 
 Setting `BIOSPACE_MFT_BASE_URL` enables the **Import from MFT** control. The current client requests:
 
-`GET <base URL>/batch/<selected batch key>`
+`GET <base URL>/batch/<verified external ID, or local batch key if not yet resolved>`
 
 It expects a `materials` array, using fields such as `id`, `name`, `type`, `batchNo`, `amountCurrent`, `unit`, `amountOriginal` and `arrival`.
 
-The importer adds records marked `source: "MFT"` and skips already-seen non-empty material IDs. It is not a continuous synchronization service and does not update existing imported material records.
+The importer adds records marked `source: "MFT"` and skips already-seen material IDs (text or numeric), or matching ID-less materials. It is not a continuous synchronization service and does not update existing imported material records.
 
-This client uses the local batch key directly in the URL. If the real endpoint requires a technical ID rather than a batch number, add identifier resolution before use. Authentication and compatibility with the deployed MFT contract also need implementation/verification.
+The client validates the returned batch number or a matching technical ID before importing materials, and retains a verified external ID. If the actual endpoint requires number-to-ID resolution, that contract still needs to be agreed. Optional bearer authentication (`BIOSPACE_MFT_TOKEN`) requires HTTPS; GET uses a bounded timeout/retry. This is a synchronous, user-triggered import, not background polling or a fully validated MFT connection.
 
 ### Data ownership and AAS mapping
 
@@ -455,24 +472,28 @@ Set environment variables before launching the relevant R process.
 | `DIGITAL_TAGGING_API_HOST` | `127.0.0.1` | Supplied Plumber API bind address |
 | `DIGITAL_TAGGING_API_PORT` | `8000` | Supplied Plumber API port |
 | `BIOSPACE_MFT_BASE_URL` | Unset | Enables optional MFT import |
+| `BIOSPACE_MFT_TOKEN` | Unset | Optional bearer token; HTTPS required |
+| `DIGITAL_TAGGING_API_TOKEN` | Unset | Optional bearer token in the QR API and client |
+| `DT_CRAN_REPO` | Configured CRAN repository | Optional approved repository/snapshot override |
 
 Full exports remain in the running project's `exports/` directory even when the local working-data directory is overridden.
 
 ### Optional Docker development setup
 
-The package includes `compose.yaml` and two development Dockerfiles. With Docker available, run from the project root:
+The package includes `compose.yaml` and two development Dockerfiles. On Linux, create writable mount directories before building, and use your own non-root UID/GID:
 
 ```sh
+mkdir -p data/local exports
+export DT_UID=$(id -u)
+export DT_GID=$(id -g)
 docker compose up --build
 ```
 
-The supplied configuration exposes the dashboard on localhost:3838 and the API on localhost:8000. It mounts `./data/local` into the UI container.
+On Windows with Docker Desktop, use the same project and default UID/GID (1000), with writable bind-mount directories. The supplied configuration binds the UI to localhost:3838 and the API to localhost:8000, runs both as non-root numeric users, and persists both working data and exports. Check host-directory permissions if storage fails. Credentials and generated files are excluded from the build context.
 
-**The supplied Compose file does not mount exports.** Exports created inside the container can be lost when it is replaced. Add a persistent mount such as `./exports:/app/exports` under the UI service if you need to retain those files.
+The default QR mode is local. For the optional internal API route, set `DIGITAL_TAGGING_QR_MODE=api` in the Compose environment; the supplied UI then addresses `http://api:8000`. Set an optional API token externally on both services (the Compose variable is shared automatically); never commit credentials.
 
-The default QR mode remains local even when both services are running. In container API mode, the UI must address the API service using its container hostname, for example `http://api:8000`, rather than the UI container's own localhost.
-
-These are development assets, not a production deployment with authentication, authorization or managed backups.
+These development assets have been revised, but the Docker build and Linux runtime have not been verified for this package. Do not expose them publicly or treat them as production-ready. A production deployment requires security controls, managed backups, agreed data ownership and a tested dependency lock.
 
 ## 12. Project structure
 
@@ -574,22 +595,24 @@ Local filenames sanitize characters outside letters, digits, hyphens and undersc
 
 ## 15. Verification and remaining work
 
-### Verification of this documentation
+### Grouped verification
 
-This README was checked against the actual UI, server, storage, configuration and API source files in the corrected package. This documentation update changes the README only; it does not implement or certify additional application features.
-
-R/Shiny and the included R tests were not executed as part of this documentation update. Included scripts are checks to run, not evidence of a fully passing current test suite. Some historical UI tests may need alignment with renamed controls and the latest required batch fields.
-
-For a clean development check, use a copy of the project with disposable test data. From its root, run relevant scripts individually, for example:
+Run the following command from the project root, with the dashboard stopped:
 
 ```r
-source("tests/batch_actions_test.R")
-source("tests/data_access_test.R")
-source("tests/local_qr_export_test.R")
-source("tests/view_search_test.R")
+source("tests/run_all.R")
 ```
 
-Review each result and any files it creates. Do not interpret the presence of a test file as proof that the scenario has passed.
+The suite uses disposable data directories, checks syntax, dependencies, storage, CRUD, conflicts, JSON export, MFT mapping, completeness, QR stability, two-tab construction and cross-process locking. If the optional `processx` package is present, it starts an isolated temporary API server and verifies HTTP responses including authentication and oversized requests. If not, the HTTP check is marked SKIP.
+
+For a separate HTTP check, run the API in another R process (`Rscript run_api.R`), then in the RStudio console:
+
+```r
+source("tests/api_http.R")
+run_api_tests()
+```
+
+If the API has a token, pass it via `token = Sys.getenv("DIGITAL_TAGGING_API_TOKEN")` (never paste a real token into project source). Review the PASS/FAIL/SKIP summary. These are supplied tests, not evidence that the revised version has already passed them. See `DTU_REVIEW_STATUS.md` for the status and external dependencies.
 
 ### Manual acceptance checks
 
@@ -608,7 +631,11 @@ Verify the following in RStudio before demonstrating a new installation:
 
 The next implementation steps are to agree the data ownership and AAS model, implement real readers/writers, confirm the batch-details destination and identifiers, implement the missing UserProvided workflow, and connect actual Batch DT creation where required.
 
-The final QR payload, authentication/authorization, concurrent editing, conflict handling, secure deployment, audit requirements and backup arrangements also need to be defined and tested. The local file store does not provide transactional multi-user database behaviour or a full audit trail.
+The final QR payload, production authentication/authorization, operating-system and concurrency tests, secure deployment, audit requirements and backup arrangements still need to be defined or validated. The local file store does not provide transactional multi-user database behaviour or a full audit trail.
 
 Do not describe local JSON persistence, a finished entry status, or a generated QR as evidence that a real Batch DT or DPP has been created.
 
+
+### Licensing
+
+No new software licence has been selected. CARTIF/consortium approval is required before public distribution or adding a licence; data licences and software licences are separate.

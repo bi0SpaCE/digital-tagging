@@ -22,6 +22,17 @@ safe_key <- function(x) {
   result
 }
 
+# Generate a collision-resistant key for local batch storage.
+batch_storage_key <- function(pilot_id, batch_id) {
+  pilot_id <- require_text(pilot_id, "Pilot ID")
+  batch_id <- require_text(batch_id, "Batch ID")
+  
+  digest::digest(
+    list(enc2utf8(pilot_id), enc2utf8(batch_id)),
+    algo = "sha256"
+  )
+}
+
 slug_id <- function(x) {
   tolower(safe_key(x))
 }

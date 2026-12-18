@@ -1,81 +1,20 @@
-# Carga NAT-261110-01 en el dashboard habitual (Digital Tagging v0.5.1).
-# Sustituye el archivo anterior por este y, con la aplicacion detenida, ejecuta:
-# source("Cargar_demo_Naturae.R", encoding = "UTF-8")
-# Despues inicia el dashboard como siempre y busca Naturae / NAT-261110-01.
-# Los valores incluidos son de ejemplo; la procedencia simulada se conserva.
-# Este archivo no abre otra aplicacion ni modifica ui.R, server.R o las APIs.
-
-invisible((function() {
-  if (!requireNamespace("jsonlite", quietly = TRUE))
-    stop("Falta jsonlite. Ejecuta install_packages.R del proyecto.", call. = FALSE)
-  sources <- unlist(lapply(sys.frames(), function(frame) {
-    x <- tryCatch(frame$ofile, error = function(e) NULL)
-    if (is.character(x) && length(x) == 1L && nzchar(x)) x else character()
-  }), use.names = FALSE)
-  sources <- sources[basename(sources) == "Cargar_demo_Naturae.R"]
-  candidates <- unique(c(
-    if (length(sources)) dirname(normalizePath(sources, winslash = "/", mustWork = TRUE)) else character(),
-    getwd(), Sys.getenv("DIGITAL_TAGGING_PROJECT_DIR", unset = "")))
-  valid <- vapply(candidates, function(x) nzchar(x) && all(file.exists(file.path(x,
-    c("app.R", "ui.R", "server.R", "R/storage.R", "config/pilots.json")))), logical(1))
-  if (!any(valid)) stop("Copia Cargar_demo_Naturae.R junto a app.R y abre el proyecto .Rproj.", call. = FALSE)
-  project <- normalizePath(candidates[which(valid)[1L]], winslash = "/", mustWork = TRUE)
-  if (!identical(Sys.getenv("DIGITAL_TAGGING_READ_ADAPTER", unset = "local"), "local"))
-    stop("El dashboard usa otro origen de lectura. No se han cargado datos locales.", call. = FALSE)
-  directory <- Sys.getenv("DIGITAL_TAGGING_DATA_DIR", unset = "")
-  if (!nzchar(directory)) directory <- file.path(project, "data", "local")
-  else {
-    absolute <- startsWith(directory, "/") || startsWith(directory, "~") ||
-      grepl("^[A-Za-z]:", directory) || startsWith(directory, "\\\\")
-    if (!absolute) directory <- file.path(project, directory)
+# Compatibility entry point: load the synthetic example with the app stopped.
+# Run from the project directory; does not overwrite existing records.
+local({
+  env <- new.env()
+  sys.source("R/utils.R", env)
+  sys.source("R/storage.R", env)
+  env$dt_project_path <- function(...) file.path(getwd(), ...)
+  if (Sys.getenv("DIGITAL_TAGGING_READ_ADAPTER", "local") != "local" ||
+      Sys.getenv("DIGITAL_TAGGING_WRITE_ADAPTER", "local") != "local")
+    stop("Switch to local read/write adapters before loading the synthetic example.")
+  record <- jsonlite::fromJSON("examples/NAT-261110-01.json", simplifyVector = FALSE)
+  existing <- env$local_load_batch_record(list(id = "NAT"), "NAT-261110-01")
+  if (!is.null(existing)) {
+    message("NAT-261110-01 already exists; no changes made. Use Search to review it.")
+  } else {
+    env$local_save_batch_record(record)
+    message("Synthetic example loaded. Search for NAT-261110-01 in Data Visualization.")
   }
-  directory <- path.expand(directory)
-  dir.create(directory, recursive = TRUE, showWarnings = FALSE)
-  if (!dir.exists(directory)) stop("No se pudo crear la carpeta de datos.", call. = FALSE)
-  batch_id <- "NAT-261110-01"
-  target <- file.path(directory, paste0("NAT__", batch_id, ".json"))
-  categories <- c("raw_materials", "production_process", "quality_control", "logistics", "sustainability")
-  report <- function(record) {
-    counts <- vapply(categories, function(category) length(record[[category]]), integer(1))
-    message("Disponible para consulta: Naturae / ", batch_id)
-    message(paste(paste(categories, counts, sep = ": "), collapse = " | "))
-    message("Abre tu dashboard habitual: Data Visualization > Naturae > ", batch_id, " > Search.")
-    invisible(target)
-  }
-  backup <- NULL
-  if (file.exists(target)) {
-    existing <- tryCatch(jsonlite::fromJSON(target, simplifyVector = FALSE), error = function(e)
-      stop("El archivo existente no se puede leer. Se ha conservado sin modificar.", call. = FALSE))
-    if (!identical(existing$metadata$pilot_id, "NAT") ||
-        !identical(existing$metadata$batch_id, batch_id))
-      stop("El archivo existente no coincide con el piloto y el lote. Se ha conservado.", call. = FALSE)
-    if (any(vapply(categories, function(category) length(existing[[category]]) > 0L, logical(1)))) {
-      message("El lote ya contiene registros; se conservan sus datos y sus cambios.")
-      return(report(existing))
-    }
-    # Un contexto guardado sin registros se respalda antes de rellenarlo.
-    backup_directory <- file.path(directory, "backups")
-    dir.create(backup_directory, showWarnings = FALSE)
-    backup <- tempfile(pattern = paste0("NAT__", batch_id, "_empty_"),
-                       tmpdir = backup_directory, fileext = ".json")
-    if (!file.copy(target, backup, overwrite = FALSE))
-      stop("No se pudo respaldar el contexto vacio; no se ha modificado.", call. = FALSE)
-  }
-  record <- jsonlite::fromJSON("{\"schema_version\": \"prototype-0.1.0\", \"metadata\": {\"pilot_id\": \"NAT\", \"pilot_name\": \"Naturae\", \"batch_id\": \"NAT-261110-01\", \"batch_number\": \"NAT-261110-01\", \"process_id\": \"NAT-local-process\", \"status\": \"draft\", \"data_entry_status\": \"open\", \"created_at\": \"2026-11-10T12:15:00Z\", \"updated_at\": \"2026-11-10T12:15:00Z\", \"batch_start\": \"2026-11-10T08:00:00Z\", \"batch_end\": \"2026-11-10T12:00:00Z\", \"output_amount\": 1000, \"output_unit\": \"L\", \"simulation\": true, \"demo_dataset\": \"naturae-offline-example-v2\", \"product_name\": \"Aloe vera beverage\", \"data_origin\": \"Synthetic batch values for interface testing; not verified Naturae production records.\", \"sensor_data_origin\": \"Offline synthetic fixture; no sensor, DCOF or AAS connection.\", \"source_legend\": {\"manual\": \"Synthetic records representing user-entered information.\", \"automatic_import\": \"Offline simulated sensor data loaded from this demonstration file.\"}, \"source_example_batch_id\": \"NAT-DEMO-002\"}, \"raw_materials\": [{\"material_name\": \"Aloe vera juice\", \"material_type\": \"Ingredient\", \"material_batch\": \"ALOE-261110-01\", \"amount\": 200, \"unit\": \"L\", \"timestamp\": null, \"notes\": \"Ingredient allocated to the batch.\", \"record_id\": \"99b689b8-0f4b-5043-9ccf-07cca4f032f1\", \"created_at\": \"2026-11-10T12:15:00Z\", \"source\": \"manual\", \"simulation\": true, \"data_origin\": \"synthetic_manual\", \"time_scope\": \"batch\"}, {\"material_name\": \"Water\", \"material_type\": \"Ingredient\", \"material_batch\": \"WATER-261110-01\", \"amount\": 800, \"unit\": \"L\", \"timestamp\": null, \"notes\": \"Ingredient allocated to the batch.\", \"record_id\": \"63a950b0-a253-56c4-a027-1ba3ae1fb1fb\", \"created_at\": \"2026-11-10T12:15:00Z\", \"source\": \"manual\", \"simulation\": true, \"data_origin\": \"synthetic_manual\", \"time_scope\": \"batch\"}], \"production_process\": [{\"batch_id\": \"NAT-261110-01\", \"step_id\": \"mixing\", \"step_name\": \"Mixing\", \"machine_id\": \"mixing_tank_mt_01\", \"machine_name\": \"Mixing tank MT-01\", \"parameter_id\": \"ph\", \"parameter_name\": \"pH\", \"value\": 3.7, \"unit\": \"pH\", \"timestamp\": \"2026-11-10T09:00:00Z\", \"notes\": \"Simulated sensor reading | SIM-PH-01\", \"record_id\": \"84579597-1f2e-5c05-890a-577e73bcd3e2\", \"created_at\": \"2026-11-10T12:15:00Z\", \"source\": \"automatic_import\", \"simulation\": true, \"data_origin\": \"synthetic_sensor\", \"time_scope\": \"measurement_or_event\", \"sensor_id\": \"SIM-PH-01\", \"source_system\": \"offline_sensor_simulator\", \"external_id\": \"SIM-PH-01@2026-11-10T09:00:00Z\"}, {\"batch_id\": \"NAT-261110-01\", \"step_id\": \"mixing\", \"step_name\": \"Mixing\", \"machine_id\": \"mixing_tank_mt_01\", \"machine_name\": \"Mixing tank MT-01\", \"parameter_id\": \"temperature\", \"parameter_name\": \"Temperature\", \"value\": 20.0, \"unit\": \"deg C\", \"timestamp\": \"2026-11-10T09:00:00Z\", \"notes\": \"Simulated sensor reading | SIM-TEMP-01\", \"record_id\": \"bdf7bfa9-0bb4-5fec-b531-aafa1884fccc\", \"created_at\": \"2026-11-10T12:15:00Z\", \"source\": \"automatic_import\", \"simulation\": true, \"data_origin\": \"synthetic_sensor\", \"time_scope\": \"measurement_or_event\", \"sensor_id\": \"SIM-TEMP-01\", \"source_system\": \"offline_sensor_simulator\", \"external_id\": \"SIM-TEMP-01@2026-11-10T09:00:00Z\"}, {\"batch_id\": \"NAT-261110-01\", \"step_id\": \"mixing\", \"step_name\": \"Mixing\", \"machine_id\": \"mixing_tank_mt_01\", \"machine_name\": \"Mixing tank MT-01\", \"parameter_id\": \"ph\", \"parameter_name\": \"pH\", \"value\": 3.75, \"unit\": \"pH\", \"timestamp\": \"2026-11-10T09:30:00Z\", \"notes\": \"Simulated sensor reading | SIM-PH-01\", \"record_id\": \"c5900431-dd0e-51a8-bd08-01d498f72523\", \"created_at\": \"2026-11-10T12:15:00Z\", \"source\": \"automatic_import\", \"simulation\": true, \"data_origin\": \"synthetic_sensor\", \"time_scope\": \"measurement_or_event\", \"sensor_id\": \"SIM-PH-01\", \"source_system\": \"offline_sensor_simulator\", \"external_id\": \"SIM-PH-01@2026-11-10T09:30:00Z\"}, {\"batch_id\": \"NAT-261110-01\", \"step_id\": \"mixing\", \"step_name\": \"Mixing\", \"machine_id\": \"mixing_tank_mt_01\", \"machine_name\": \"Mixing tank MT-01\", \"parameter_id\": \"temperature\", \"parameter_name\": \"Temperature\", \"value\": 20.4, \"unit\": \"deg C\", \"timestamp\": \"2026-11-10T09:30:00Z\", \"notes\": \"Simulated sensor reading | SIM-TEMP-01\", \"record_id\": \"af4f5506-1a42-5cb5-a271-e36c5e5fdb0d\", \"created_at\": \"2026-11-10T12:15:00Z\", \"source\": \"automatic_import\", \"simulation\": true, \"data_origin\": \"synthetic_sensor\", \"time_scope\": \"measurement_or_event\", \"sensor_id\": \"SIM-TEMP-01\", \"source_system\": \"offline_sensor_simulator\", \"external_id\": \"SIM-TEMP-01@2026-11-10T09:30:00Z\"}, {\"batch_id\": \"NAT-261110-01\", \"step_id\": \"mixing\", \"step_name\": \"Mixing\", \"machine_id\": \"mixing_tank_mt_01\", \"machine_name\": \"Mixing tank MT-01\", \"parameter_id\": \"ph\", \"parameter_name\": \"pH\", \"value\": 3.72, \"unit\": \"pH\", \"timestamp\": \"2026-11-10T10:00:00Z\", \"notes\": \"Simulated sensor reading | SIM-PH-01\", \"record_id\": \"2a7d145a-a249-52f4-aa2a-f9da3cbcd49c\", \"created_at\": \"2026-11-10T12:15:00Z\", \"source\": \"automatic_import\", \"simulation\": true, \"data_origin\": \"synthetic_sensor\", \"time_scope\": \"measurement_or_event\", \"sensor_id\": \"SIM-PH-01\", \"source_system\": \"offline_sensor_simulator\", \"external_id\": \"SIM-PH-01@2026-11-10T10:00:00Z\"}, {\"batch_id\": \"NAT-261110-01\", \"step_id\": \"mixing\", \"step_name\": \"Mixing\", \"machine_id\": \"mixing_tank_mt_01\", \"machine_name\": \"Mixing tank MT-01\", \"parameter_id\": \"temperature\", \"parameter_name\": \"Temperature\", \"value\": 20.1, \"unit\": \"deg C\", \"timestamp\": \"2026-11-10T10:00:00Z\", \"notes\": \"Simulated sensor reading | SIM-TEMP-01\", \"record_id\": \"866cc15b-29e8-5706-a5db-1f72a6ad6a54\", \"created_at\": \"2026-11-10T12:15:00Z\", \"source\": \"automatic_import\", \"simulation\": true, \"data_origin\": \"synthetic_sensor\", \"time_scope\": \"measurement_or_event\", \"sensor_id\": \"SIM-TEMP-01\", \"source_system\": \"offline_sensor_simulator\", \"external_id\": \"SIM-TEMP-01@2026-11-10T10:00:00Z\"}, {\"batch_id\": \"NAT-261110-01\", \"step_id\": \"bottling\", \"step_name\": \"Bottling\", \"machine_id\": \"bottling_line_bl_01\", \"machine_name\": \"Bottling line BL-01\", \"parameter_id\": \"flow_rate\", \"parameter_name\": \"Flow rate\", \"value\": 5.4, \"unit\": \"L/min\", \"timestamp\": \"2026-11-10T10:45:00Z\", \"notes\": \"Simulated sensor reading | SIM-FLOW-01\", \"record_id\": \"405a1fd0-e83d-56b5-96dc-e3978b09ed8b\", \"created_at\": \"2026-11-10T12:15:00Z\", \"source\": \"automatic_import\", \"simulation\": true, \"data_origin\": \"synthetic_sensor\", \"time_scope\": \"measurement_or_event\", \"sensor_id\": \"SIM-FLOW-01\", \"source_system\": \"offline_sensor_simulator\", \"external_id\": \"SIM-FLOW-01@2026-11-10T10:45:00Z\"}, {\"batch_id\": \"NAT-261110-01\", \"step_id\": \"bottling\", \"step_name\": \"Bottling\", \"machine_id\": \"bottling_line_bl_01\", \"machine_name\": \"Bottling line BL-01\", \"parameter_id\": \"flow_rate\", \"parameter_name\": \"Flow rate\", \"value\": 5.6, \"unit\": \"L/min\", \"timestamp\": \"2026-11-10T11:00:00Z\", \"notes\": \"Simulated sensor reading | SIM-FLOW-01\", \"record_id\": \"5366bd95-458c-5363-a75a-be432c1dbbbb\", \"created_at\": \"2026-11-10T12:15:00Z\", \"source\": \"automatic_import\", \"simulation\": true, \"data_origin\": \"synthetic_sensor\", \"time_scope\": \"measurement_or_event\", \"sensor_id\": \"SIM-FLOW-01\", \"source_system\": \"offline_sensor_simulator\", \"external_id\": \"SIM-FLOW-01@2026-11-10T11:00:00Z\"}, {\"batch_id\": \"NAT-261110-01\", \"step_id\": \"bottling\", \"step_name\": \"Bottling\", \"machine_id\": \"bottling_line_bl_01\", \"machine_name\": \"Bottling line BL-01\", \"parameter_id\": \"flow_rate\", \"parameter_name\": \"Flow rate\", \"value\": 5.5, \"unit\": \"L/min\", \"timestamp\": \"2026-11-10T11:15:00Z\", \"notes\": \"Simulated sensor reading | SIM-FLOW-01\", \"record_id\": \"0dfe9a37-8bcd-5bff-96bf-273d2c468edd\", \"created_at\": \"2026-11-10T12:15:00Z\", \"source\": \"automatic_import\", \"simulation\": true, \"data_origin\": \"synthetic_sensor\", \"time_scope\": \"measurement_or_event\", \"sensor_id\": \"SIM-FLOW-01\", \"source_system\": \"offline_sensor_simulator\", \"external_id\": \"SIM-FLOW-01@2026-11-10T11:15:00Z\"}, {\"batch_id\": \"NAT-261110-01\", \"step_id\": \"mixing\", \"step_name\": \"Mixing\", \"machine_id\": \"mixing_tank_mt_01\", \"machine_name\": \"Mixing tank MT-01\", \"parameter_id\": \"mixing_duration\", \"parameter_name\": \"Mixing duration\", \"value\": 35, \"unit\": \"min\", \"timestamp\": null, \"notes\": \"Duration recorded for the batch.\", \"record_id\": \"dd9774d8-0d3d-5f61-a661-283271d849cd\", \"created_at\": \"2026-11-10T12:15:00Z\", \"source\": \"manual\", \"simulation\": true, \"data_origin\": \"synthetic_manual\", \"time_scope\": \"batch\"}, {\"batch_id\": \"NAT-261110-01\", \"step_id\": \"mixing\", \"step_name\": \"Mixing\", \"machine_id\": \"mixing_tank_mt_01\", \"machine_name\": \"Mixing tank MT-01\", \"parameter_id\": \"recipe_reference\", \"parameter_name\": \"Recipe reference\", \"value\": \"ALOE-BEV-01\", \"unit\": \"-\", \"timestamp\": null, \"notes\": \"Recipe reference for the batch.\", \"record_id\": \"92571713-5678-5d44-b673-cb639802965c\", \"created_at\": \"2026-11-10T12:15:00Z\", \"source\": \"manual\", \"simulation\": true, \"data_origin\": \"synthetic_manual\", \"time_scope\": \"batch\"}], \"quality_control\": [{\"check_name\": \"Final product pH\", \"result\": \"3.72\", \"unit\": \"pH\", \"status\": \"Informational\", \"timestamp\": \"2026-11-10T11:45:00Z\", \"notes\": \"Final product sample.\", \"record_id\": \"0d409e54-d627-55d7-94f5-944024e765d4\", \"created_at\": \"2026-11-10T12:15:00Z\", \"source\": \"manual\", \"simulation\": true, \"data_origin\": \"synthetic_manual\", \"time_scope\": \"measurement_or_event\"}, {\"check_name\": \"Visual inspection\", \"result\": \"Homogeneous appearance\", \"unit\": \"-\", \"status\": \"Informational\", \"timestamp\": \"2026-11-10T11:50:00Z\", \"notes\": \"Appearance check.\", \"record_id\": \"f0a3a8fc-5538-5297-b271-0ea464f6e8c1\", \"created_at\": \"2026-11-10T12:15:00Z\", \"source\": \"manual\", \"simulation\": true, \"data_origin\": \"synthetic_manual\", \"time_scope\": \"measurement_or_event\"}], \"logistics\": [{\"event\": \"Prepared for dispatch\", \"origin\": \"Production area\", \"destination\": \"Finished-product store\", \"amount\": 1000, \"unit\": \"L\", \"timestamp\": \"2026-11-10T12:00:00Z\", \"notes\": \"Transfer to finished-product storage.\", \"record_id\": \"f00b58ce-db6a-5530-875c-ce935cdded47\", \"created_at\": \"2026-11-10T12:15:00Z\", \"source\": \"manual\", \"simulation\": true, \"data_origin\": \"synthetic_manual\", \"time_scope\": \"measurement_or_event\"}], \"sustainability\": [{\"indicator\": \"Electricity consumption\", \"value\": 42.5, \"unit\": \"kWh\", \"method\": \"Batch-level estimate\", \"timestamp\": null, \"notes\": \"Estimated consumption for this batch.\", \"record_id\": \"a2bc76ff-4ed6-5941-9c37-2bc9713f93e1\", \"created_at\": \"2026-11-10T12:15:00Z\", \"source\": \"manual\", \"simulation\": true, \"data_origin\": \"synthetic_manual\", \"time_scope\": \"batch\"}, {\"indicator\": \"Process water consumption\", \"value\": 0.82, \"unit\": \"m3\", \"method\": \"Batch-level estimate\", \"timestamp\": null, \"notes\": \"Estimated consumption for this batch.\", \"record_id\": \"d043b19a-538d-5fc0-8f08-34bd8a1a4be7\", \"created_at\": \"2026-11-10T12:15:00Z\", \"source\": \"manual\", \"simulation\": true, \"data_origin\": \"synthetic_manual\", \"time_scope\": \"batch\"}]}", simplifyVector = FALSE)
-  record$metadata$updated_at <- format(Sys.time(), "%Y-%m-%dT%H:%M:%SZ", tz = "UTC")
-  temp <- tempfile(pattern = "naturae_load_", tmpdir = directory, fileext = ".json")
-  on.exit(if (file.exists(temp)) unlink(temp), add = TRUE)
-  jsonlite::write_json(record, temp, pretty = TRUE, auto_unbox = TRUE, null = "null")
-  if (file.exists(target)) {
-    # Comprueba que el contexto no ha cambiado desde su copia de respaldo.
-    if (is.null(backup) || !identical(unname(tools::md5sum(target)), unname(tools::md5sum(backup))))
-      stop("El lote ha cambiado durante la carga. Se conservan sus datos.", call. = FALSE)
-    if (unlink(target) != 0L) stop("No se pudo actualizar el contexto vacio.", call. = FALSE)
-  }
-  if (!file.rename(temp, target)) {
-    if (!is.null(backup) && !file.exists(target)) file.copy(backup, target, overwrite = FALSE)
-    stop("No se pudo guardar el lote. Revisa los permisos de la carpeta.", call. = FALSE)
-  }
-  message("Carga completada. Los valores incluidos son de ejemplo; las lecturas son simuladas.")
-  report(record)
-})())
+  message("Synthetic fixture only; no actual sensor or production records.")
+})

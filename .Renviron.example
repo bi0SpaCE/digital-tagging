@@ -8,5 +8,10 @@
 # DIGITAL_TAGGING_API_HOST=127.0.0.1
 # DIGITAL_TAGGING_API_PORT=8000
 
-# QR API in a separate RStudio session / process. Change to :6730 if that is your port.
+# QR API in a separate RStudio session / process. Use the configured API port.
 # DIGITAL_TAGGING_QR_API_URL=http://127.0.0.1:8000
+
+# DIGITAL_TAGGING_QR_MODE=local
+# DIGITAL_TAGGING_API_TOKEN=
+# BIOSPACE_MFT_TOKEN=
+# DT_CRAN_REPO=

@@ -1,6 +1,6 @@
 bi0SpaCE – Digital Tagging Dashboard
 Code and JSON Guide
-Version 0.5.1
+Version 0.5.1 - DTU review revision
 ==========================================
 
 
@@ -521,7 +521,7 @@ Contains CSS stylesheets and project logos.
 
 deployment/
 ------------------------------------------
-Contains the Dockerfiles required for containerised deployment.
+Contains optional development Dockerfiles; Linux/Docker verification pending.
 
 
 compose.yaml
@@ -1103,55 +1103,22 @@ JSON export or connection logic.
 12.1. Automated tests
 ------------------------------------------
 
-The following tests can be executed from the project root
-directory using the RStudio console.
+From the project root, with the dashboard stopped:
 
+source("tests/run_all.R")
 
-Batch context validation:
+The grouped suite uses temporary data for regression checks:
+dependencies, syntax, storage, CRUD, conflicts, QR, API,
+MFT mapping, completeness, two-tab construction and exports.
+With processx installed, it also starts an independent test API.
+Otherwise, the HTTP test is marked SKIP. Run the real API in
+a separate process and execute:
 
-source("tests/batch_context_test.R")
+source("tests/api_http.R")
+run_api_tests()
 
-
-Two-tab interface:
-
-source("tests/two_tabs_test.R")
-
-
-User interface contract:
-
-source("tests/ui_contract_test.R")
-
-
-Batch-level values and optional timestamps:
-
-source("tests/batch_values_test.R")
-
-
-Data access adapters:
-
-source("tests/data_access_test.R")
-
-
-Batch search and simulated external data retrieval:
-
-source("tests/view_search_test.R")
-
-
-Local QR code generation and JSON export:
-
-source("tests/local_qr_export_test.R")
-
-
-Batch management actions:
-
-source("tests/batch_actions_test.R")
-
-
-The simulated external data retrieval test does not require
-an operational connection to external bi0SpaCE components.
-
-Execution of these tests must be verified in an R environment.
-
+Review the PASS/FAIL/SKIP summary. These checks are provided
+but have not yet been executed for this revised package.
 
 12.2. Manual verification
 ------------------------------------------
@@ -1210,3 +1177,11 @@ with the corresponding bi0SpaCE components:
 The modular structure of the application allows these
 functionalities to be incorporated progressively as the
 corresponding interfaces become available.
+REVIEW REVISION NOTES
+==========================================
+For the latest installation, storage, API security and Docker
+configuration, use README.md. New batch filenames use SHA-256;
+matching legacy filenames remain accessible. filelock and revision
+checks protect local updates. The prototype does not implement
+a real AAS/Batch DT/DCOF connection, and local saves do not prove
+remote delivery. See DTU_REVIEW_STATUS.md.
