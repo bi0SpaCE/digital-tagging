@@ -1,0 +1,2 @@
+indicator,value,unit,method,facility,period_start,period_end,allocation_method,notes
+Electricity,2.1,kWh,Simulated meter,Site A,2026-12-01T00:00:00Z,2026-12-02T00:00:00Z,Share by measured volume,Synthetic

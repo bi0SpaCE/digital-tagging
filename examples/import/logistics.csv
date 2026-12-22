@@ -1,0 +1,2 @@
+event,origin,destination,amount,unit,timestamp,notes
+Dispatch,Site A,Test destination,10,L,,Synthetic

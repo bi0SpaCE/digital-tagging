@@ -51,6 +51,7 @@ server <- function(input, output, session) {
   save_category_item <- function(category, item, new_label) {
     record <- get_current()
     item$time_scope <- if (is_text(item$timestamp)) "measurement_or_event" else "batch"
+    if (is_text(item$period_start)) item$time_scope <- "period"
     selected_id <- active_edit_id(category)
     duplicate <- has_duplicate_record(record, category, item, selected_id)
     if (is.null(selected_id)) {
@@ -120,6 +121,9 @@ server <- function(input, output, session) {
     invisible(record)
   }
 
+  bind_batch_tools(input,output,current,get_current,get_selected_record,
+                   view_ready,safely,show_saved_json)
+
   # Changing pilot clears the Batch ID so that an ID from a
   # different pilot cannot accidentally be reused.
   shiny::observeEvent(input$pilot, {
@@ -154,6 +158,9 @@ server <- function(input, output, session) {
     qr_cache(NULL)
     qr_error("")
     pending_delete(NULL)
+    shiny::updateTextInput(session, "rm_origin", value = "")
+    for (key in c("facility", "period_start", "period_end", "allocation_method"))
+      shiny::updateTextInput(session, paste0("sus_",key), value="")
     for (category in record_categories()) clear_edit(category)
     update_batch_time("batch_start", NULL)
     update_batch_time("batch_end", NULL)
@@ -209,6 +216,35 @@ server <- function(input, output, session) {
     if (identical(input$workspace_tabs, "visualization") && is_text(input$batch_id) && !isTRUE(view_ready()))
       search_selected_batch()
   }, ignoreInit = TRUE)
+  # Poll only a selected, explicitly searched local batch. Never replace an active edit.
+  watching <- shiny::reactiveVal(NULL)
+  shiny::observeEvent(input$search_batch, {
+    watching(list(pilot=input$pilot, batch=trimws(input$batch_id %||% "")))
+  })
+  following <- shiny::reactive({
+    isTRUE(input$auto_refresh) && local_mode() && identical(input$workspace_tabs,"visualization") &&
+      is_text(input$batch_id) && identical(watching(), list(pilot=input$pilot, batch=trimws(input$batch_id)))
+  })
+  output$refresh_status <- shiny::renderText({
+    if (!isTRUE(input$auto_refresh)) return("")
+    if (!is.null(confirmed_context())) return("Paused during editing. Search again to resume read-only mode.")
+    if (!following()) return("Click Search to follow the selected batch.")
+    "Watching for new or updated local batch records."
+  })
+  shiny::observe({
+    if (!following() || !is.null(confirmed_context())) return()
+    batch_change_signal()
+    shiny::invalidateLater(5000,session)
+    shiny::isolate({
+      tryCatch({
+        observed <- read_batch_record(get_selected_pilot(),trimws(input$batch_id))
+        previous <- current()
+        if (!identical(observed,previous)) search_selected_batch()
+        else if (startsWith(search_status(),"Refresh failed")) search_status(
+          if (is.null(observed)) "Waiting for batch." else "Batch loaded.")
+      },error=function(e) search_status(paste("Refresh failed. Display may be stale.",conditionMessage(e))))
+    })
+  })
   output$batch_search_status <- shiny::renderText(search_status())
   output$view_ready <- shiny::reactive(view_ready())
   shiny::outputOptions(output, "view_ready", suspendWhenHidden = FALSE)
@@ -347,6 +383,7 @@ server <- function(input, output, session) {
       item <- list(material_name = require_text(input$rm_name, "Material name"),
                    material_type = nonempty_or(input$rm_type),
                    material_batch = nonempty_or(input$rm_batch),
+                   material_origin = nonempty_or(input$rm_origin),
                    amount = input$rm_amount,
                    unit = require_text(input$rm_unit, "Material unit"),
                    notes = nonempty_or(input$rm_notes),
@@ -358,7 +395,7 @@ server <- function(input, output, session) {
   output$rm_table <- shiny::renderTable({
     shiny::req(view_ready())
     records_table(get_selected_record()$raw_materials,
-                  c("material_name", "material_type", "material_batch", "amount", "unit", "source", "notes"))
+                  c("material_name", "material_type", "material_batch", "material_origin", "amount", "unit", "source", "notes"))
   }, striped = TRUE, bordered = TRUE)
 
   # ==========================================================
@@ -480,7 +517,7 @@ server <- function(input, output, session) {
         parameter_id = slug_id(parameter_name), parameter_name = parameter_name,
         value = value, unit = require_text(input$proc_unit, "Unit"),
         timestamp = optional_record_timestamp(input$proc_has_time, input$proc_timestamp),
-        source = input$proc_source %||% "manual",
+        source = if (identical(input$proc_source,"automatic_import")) "automatic_import" else "manual",
         notes = nonempty_or(input$proc_notes)
       )
       save_category_item("production_process", item, "Parameter saved")
@@ -557,12 +594,15 @@ server <- function(input, output, session) {
                    timestamp = optional_record_timestamp(input$sus_has_time, input$sus_timestamp),
                    notes = nonempty_or(input$sus_notes), source = "manual")
       if (!is_finite_number(item$value)) stop("Value must be numeric.")
+      item <- c(item, reporting_context(input$sus_facility, input$sus_period_start,
+                                        input$sus_period_end, input$sus_allocation_method))
       save_category_item("sustainability", item, "Indicator saved")
     })
   })
   output$sus_table <- shiny::renderTable({
     shiny::req(view_ready())
-    records_table(get_selected_record()$sustainability, c("indicator", "value", "unit", "method", "timestamp", "notes"))
+    records_table(get_selected_record()$sustainability, c("indicator", "value", "unit", "method", "timestamp",
+      "reporting_scope", "facility", "period_start", "period_end", "allocation_method", "notes"))
   }, striped = TRUE, bordered = TRUE)
 
   # ==========================================================
@@ -580,6 +620,7 @@ server <- function(input, output, session) {
       shiny::updateTextInput(session, "rm_batch", value = txt(item$material_batch))
       shiny::updateNumericInput(session, "rm_amount", value = num(item$amount))
       shiny::updateTextInput(session, "rm_unit", value = txt(item$unit))
+      shiny::updateTextInput(session, "rm_origin", value = txt(item$material_origin))
       shiny::updateTextInput(session, "rm_notes", value = txt(item$notes))
     } else if (identical(category, "production_process")) {
       # Stored step IDs (configured or custom) are already available
@@ -592,7 +633,9 @@ server <- function(input, output, session) {
       shiny::updateTextInput(session, "proc_unit", value = txt(item$unit))
       shiny::updateCheckboxInput(session, "proc_has_time", value = is_text(item$timestamp))
       shiny::updateTextInput(session, "proc_timestamp", value = txt(item$timestamp))
-      shiny::updateSelectInput(session, "proc_source", selected = txt(item$source))
+      shiny::updateSelectInput(session, "proc_source", selected = txt(item$source),
+        choices = c("Manual"="manual", "Reported externally"="automatic_import",
+                    if (identical(item$source,"csv")) c("CSV import"="csv")))
       shiny::updateTextInput(session, "proc_notes", value = txt(item$notes))
     } else if (identical(category, "quality_control")) {
       shiny::updateTextInput(session, "qc_check", value = txt(item$check_name))
@@ -615,6 +658,8 @@ server <- function(input, output, session) {
       shiny::updateTextInput(session, "sus_indicator", value = txt(item$indicator))
       shiny::updateNumericInput(session, "sus_value", value = num(item$value))
       shiny::updateTextInput(session, "sus_unit", value = txt(item$unit))
+      for (key in c("facility", "period_start", "period_end", "allocation_method"))
+        shiny::updateTextInput(session, paste0("sus_",key), value=txt(item[[key]]))
       shiny::updateTextInput(session, "sus_method", value = txt(item$method))
       shiny::updateCheckboxInput(session, "sus_has_time", value = is_text(item$timestamp))
       shiny::updateTextInput(session, "sus_timestamp", value = txt(item$timestamp))
@@ -792,7 +837,7 @@ server <- function(input, output, session) {
       record <- get_selected_record()
       jsonlite::write_json(
         record, path = file,
-        pretty = TRUE, auto_unbox = TRUE, null = "null"
+        pretty = TRUE, auto_unbox = TRUE, null = "null", digits = NA
       )
     },
     contentType = "application/json"

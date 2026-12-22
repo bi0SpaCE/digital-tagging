@@ -9,14 +9,6 @@
 # it does NOT create or finalize a batch in bi0SpaCE/MFT.
 # ============================================================
 
-# Green card used by all five information categories.
-tag_box <- function(title, ..., width = 12L) {
-  shinydashboard::box(
-    title = title, width = width, status = "success",
-    solidHeader = TRUE, collapsible = FALSE, ...
-  )
-}
-
 # A category is visible, but its form remains inaccessible until
 # the user confirms ID and valid batch times (see output.batch_ready).
 category_content <- function(...) {
@@ -70,6 +62,8 @@ batch_context_controls <- shiny::div(class = "dt-context-bar dt-context-clean",
   ),
   shiny::conditionalPanel(condition = "input.workspace_tabs == 'visualization'",
     shiny::div(class = "dt-feedback", role = "status", shiny::textOutput("batch_search_status")),
+    if (local_mode()) shiny::checkboxInput("auto_refresh", "Follow local changes every 5 seconds (read-only)", FALSE),
+    shiny::textOutput("refresh_status"),
     shiny::div(class = "dt-view-actions",
       style = "display:flex;flex-wrap:wrap;gap:14px;margin-top:28px;padding-top:22px;border-top:1px solid #e4eeeb;clear:both;",
       shiny::actionButton("update_from_view", "Update information", icon = shiny::icon("edit")))
@@ -97,6 +91,8 @@ batch_context_controls <- shiny::div(class = "dt-context-bar dt-context-clean",
       shiny::actionButton("finish_entry", "Finish data entry", icon = shiny::icon("flag-checkered")),
       shiny::actionButton("update_information", "Update information", icon = shiny::icon("edit")),
       shiny::actionButton("save_entry_json", "Save JSON", icon = shiny::icon("save")),
+      if (local_mode()) shiny::conditionalPanel("output.batch_ready",
+        shiny::actionButton("open_import","Import files",icon=shiny::icon("upload"))),
       shiny::uiOutput("batch_context")
     ),
     shiny::div(class = "dt-feedback", role = "status", shiny::textOutput("delivery_status"),
@@ -128,6 +124,12 @@ ui <- shinydashboard::dashboardPage(
 
   body = shinydashboard::dashboardBody(
     shiny::tags$head(
+      # Some distribution builds of Bootstrap still call the original datepicker alias.
+      shiny::tags$script(shiny::HTML(
+        "if (window.jQuery && !jQuery.fn.datepicker && jQuery.fn.bsDatepicker) {
+           jQuery.fn.datepicker = jQuery.fn.bsDatepicker;
+         }"
+      )),
       shiny::tags$meta(name = "viewport", content = "width=device-width, initial-scale=1"),
       shiny::tags$link(rel = "stylesheet", type = "text/css", href = "styles.css?v=20261109-spacing-2"),
       shiny::tags$link(rel = "stylesheet", type = "text/css", href = "features_v05.css?v=20261109-spacing-2")
@@ -168,6 +170,7 @@ ui <- shinydashboard::dashboardPage(
                   shiny::column(3, shiny::numericInput("rm_amount", "Amount", NA_real_, min = 0)),
                   shiny::column(3, shiny::textInput("rm_unit", "Unit", ""))
                 ),
+                shiny::textInput("rm_origin", "Material origin", ""),
                 shiny::textInput("rm_notes", "Notes", ""),
                 shiny::div(class = "dt-actions",
                   shiny::uiOutput("rm_edit_notice"),
@@ -293,6 +296,7 @@ ui <- shinydashboard::dashboardPage(
                   shiny::column(3, shiny::textInput("sus_unit", "Unit", ""))
                 ),
                 shiny::textInput("sus_method", "Source / method", ""),
+                reporting_ui(),
                 optional_record_time("sus"),
                 shiny::textInput("sus_notes", "Notes", ""),
                 shiny::uiOutput("sus_edit_notice"),
@@ -331,6 +335,7 @@ ui <- shinydashboard::dashboardPage(
               view_category("Logistics", "log_table", "log_manage_ui"),
             if (isTRUE(UI_FEATURES$show_sustainability))
               view_category("Sustainability", "sus_table", "sus_manage_ui"),
+            shiny::uiOutput("trace_controls"),
             # JSON export and QR remain local prototype functions.
             shiny::div(class = "dt-export-section",
         shiny::fluidRow(

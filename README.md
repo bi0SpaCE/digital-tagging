@@ -1,10 +1,14 @@
 # bi0SpaCE — Digital Tagging Dashboard
 ## User and developer guide
 
+**Import files** in Data Entry saves a CSV or PDF locally against the current pilot and batch. Select a category only if useful. File contents stay out of the dashboard and are never converted into manufacturing records. The JSON export includes attachment metadata. Keep the documents directory with your local JSON files.
+
+**D4.3 local update** — Read [docs/D43.md](docs/D43.md) for CSV, PDF, previously saved lot links, follow mode and tests. The local API contract is in [docs/openapi.json](docs/openapi.json).
+
 **Component:** WP4, Task 4.3 — Digital Tagging  
 **Organisation:** CARTIF  
 **Application:** R / Shiny prototype, v0.5.1 corrected package  
-**Documentation updated:** 18 November 2026
+**Documentation updated:** 22 December 2026
 
 This guide describes the implementation in the latest available corrected dashboard package. It replaces the earlier README, which contained historical instructions that no longer matched the application. Some older comments and supporting documents still use previous button names or describe an API-only QR workflow. For the current workflow, follow this guide.
 
@@ -638,4 +642,8 @@ Do not describe local JSON persistence, a finished entry status, or a generated 
 
 ### Licensing
 
-No new software licence has been selected. CARTIF/consortium approval is required before public distribution or adding a licence; data licences and software licences are separate.
+The Digital Tagging software developed by Fundación CARTIF is licensed under the [MIT License](LICENSE).
+
+Copyright (c) 2026 Fundación CARTIF
+
+Third-party dependencies retain their respective licences. Permission to share pilot data, uploaded documents, logos and other third-party materials must be assessed separately.

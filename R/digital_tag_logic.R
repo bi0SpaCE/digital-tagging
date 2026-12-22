@@ -11,7 +11,9 @@ make_prototype_export <- function(record) {
     production_process = build_process_model(record),
     quality_control = record$quality_control,
     logistics = record$logistics,
-    sustainability = record$sustainability
+    sustainability = record$sustainability,
+    lot_links = record$lot_links %||% list(),
+    documents = record$documents %||% list()
   )
 }
 

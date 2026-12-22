@@ -1,6 +1,14 @@
 # Self-contained regression checks. Run from the project root with the app stopped.
 # Uses disposable directories and never accesses the live MFT or pilot data.
 (function() {
+  # Never use a deployment adapter for these disposable synthetic records.
+  settings <- c("DIGITAL_TAGGING_READ_ADAPTER","DIGITAL_TAGGING_WRITE_ADAPTER")
+  previous <- Sys.getenv(settings,unset=NA_character_)
+  on.exit({
+    Sys.unsetenv(settings)
+    if (any(!is.na(previous))) do.call(Sys.setenv,as.list(previous[!is.na(previous)]))
+  },add=TRUE)
+  Sys.setenv(DIGITAL_TAGGING_READ_ADAPTER="local", DIGITAL_TAGGING_WRITE_ADAPTER="local")
   passed <- 0L
   failed <- 0L
   skipped <- 0L
@@ -43,7 +51,7 @@
   env <- new.env()
   for (f in c("utils.R", "config.R", "storage.R", "data_access.R",
               "completeness.R", "process_model.R", "tagging.R", "qr_service.R",
-              "api_client.R", "digital_tag_logic.R"))
+              "api_client.R", "digital_tag_logic.R", "batch_import.R", "lot_links.R", "batch_tools.R"))
     sys.source(file.path("R", f), envir = env)
   env$local_data_dir <- function() test_dir
   env$dt_project_path <- function(...) file.path(test_dir, ...)
@@ -191,6 +199,15 @@
               any(grepl("Data Entry", page, fixed = TRUE)),
               any(grepl("Data Visualization", page, fixed = TRUE)))
   })
+  check("Data Entry has no manual link editor and retains batch attachments",{
+    html <- paste(as.character(env$ui),collapse=" ")
+    stopifnot(!grepl("link_controls|link_preview|undo_link|save_link|dt-extra-tools",html),
+              grepl("open_import",html),grepl("rm_batch",html),
+              !exists("append_lot_link",env,inherits=FALSE))
+  })
+  source("tests/d43.R",local=TRUE)
+  run_d43_checks(env,check,expect_error,root,test_dir,cfg,pilot)
+  if (!requireNamespace("testthat", quietly=TRUE)) skip("Shiny session", "Optional testthat unavailable")
   # Test the actual HTTP service if processx is already available. No requirement
   # to install a new native dependency; manual two-session procedure is provided.
   if (requireNamespace("processx", quietly = TRUE)) {

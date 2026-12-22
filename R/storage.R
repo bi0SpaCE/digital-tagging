@@ -160,7 +160,7 @@ local_save_batch_record <- function(record) {
   
   jsonlite::write_json(
     record, path = tmp, pretty = TRUE,
-    auto_unbox = TRUE, null = "null"
+    auto_unbox = TRUE, null = "null", digits = NA
   )
   
   # Validate the temporary JSON.
@@ -176,6 +176,8 @@ local_save_batch_record <- function(record) {
          path, call. = FALSE)
   }
   
+  if (exists("batch_change_signal", mode="function", inherits=TRUE))
+    batch_change_signal(record$metadata$revision)
   record
 }
 
@@ -242,6 +244,11 @@ find_category_record <- function(record, category, record_id) {
 
 update_category_record <- function(record, category, record_id, new_values) {
   old <- find_category_record(record, category, record_id)
+  if (category == "raw_materials" && !is.null(new_values$material_batch) &&
+      !identical(new_values$material_batch, old$material_batch) &&
+      record_id %in% unlist(lapply(record$lot_links, function(x) x$input_ids))) {
+    stop("This source lot number is protected by a saved traceability link.")
+  }
   # Imported MFT materials have another authoritative source.
   if (identical(old$source %||% "", "MFT")) {
     stop("This record comes from MFT. Modify it at the source, not in Digital Tagging.")
@@ -268,6 +275,9 @@ remove_from_category <- function(record, category, record_id) {
   if (identical(old$source %||% "", "MFT")) {
     stop("This record comes from MFT. Modify it at the source, not in Digital Tagging.")
   }
+  if (category == "raw_materials" &&
+      record_id %in% unlist(lapply(record$lot_links, function(x) x$input_ids)))
+    stop("This material is protected by a saved traceability link.")
   record[[category]] <- Filter(
     function(x) !identical(x$record_id %||% "", record_id),
     record[[category]] %||% list()
@@ -342,7 +352,7 @@ export_batch_to_project <- function(record) {
                    format(Sys.time(), "%Y%m%d_%H%M%S", tz = "UTC"), "_")
   path <- tempfile(pattern = prefix, tmpdir = directory, fileext = ".json")
   tryCatch(jsonlite::write_json(record, path, pretty = TRUE, auto_unbox = TRUE,
-                               null = "null"), error = function(e) {
+                               null = "null", digits = NA), error = function(e) {
     if (file.exists(path)) unlink(path)
     stop("JSON export failed: ", conditionMessage(e))
   })
